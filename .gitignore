@@ -1,0 +1,22 @@
+# Your network: copy wifi_credentials.example.h / .example.py to these (never committed)
+wifi_credentials.h
+wifi_credentials.py
+
+# Build output (CMake, Pico SDK, ESP-IDF, host tests, Python packaging)
+build/
+*.o
+*.obj
+*.exe
+*.a
+*.lib
+dist/
+*.egg-info/
+
+# ESP-IDF: generated from sdkconfig.defaults and the target on each machine
+sdkconfig
+sdkconfig.old
+managed_components/
+
+# Editors and Python
+.vscode/
+__pycache__/

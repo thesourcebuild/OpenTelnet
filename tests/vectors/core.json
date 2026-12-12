@@ -1,0 +1,380 @@
+{
+  "about": "Byte-level cases of the core, the server role and the step-1 options, written once: tests/test_otelnet_vectors.c (through tests/gen_vectors.py) and tests/test_otelnet_vectors.py both run them. A case sets up a connection, then each step sends the peer's bytes (in) and reads as OpenLibCLI's engine does, or makes a call; after each step the data read, the bytes sent and the events must be exactly as given (empty when left out). Bytes are hex.",
+  "cases": [
+    {
+      "name": "answers_to_its_requests_are_not_acknowledged",
+      "rfc": "RFC 1143 section 7",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FD 01 FF FD 03 FF FB 1F",
+         "events": "OPTION 1 local on; OPTION 3 local on; OPTION 31 remote on"}
+      ]
+    },
+    {
+      "name": "option_change_is_confirmed_once",
+      "rfc": "RFC 1143 section 7",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FD 01 FF FD 03 FF FB 1F",
+         "events": "OPTION 1 local on; OPTION 3 local on; OPTION 31 remote on"},
+        {"in": "FF FE 01 FF FE 01 FF FC 1F", "out": "FF FC 01 FF FE 1F",
+         "events": "OPTION 1 local off; OPTION 31 remote off"},
+        {"in": "FF FD 01 FF FD 01", "out": "FF FB 01", "events": "OPTION 1 local on"}
+      ]
+    },
+    {
+      "name": "refusal_of_its_request_is_not_acknowledged",
+      "rfc": "RFC 1143 section 7",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FE 01 FF FC 1F",
+         "events": "OPTION 1 local off refused; OPTION 31 remote off refused"},
+        {"in": "FF FD 01", "out": "FF FB 01", "events": "OPTION 1 local on"}
+      ]
+    },
+    {
+      "name": "other_options_stay_disabled",
+      "rfc": "RFC 854 page 3, RFC 1143",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FD 18 FF FE 18 FF FB 18 FF FC 18 FF FB 22", "out": "FF FC 18 FF FE 18 FF FE 22"}
+      ]
+    },
+    {
+      "name": "chosen_changes",
+      "rfc": "RFC 858, RFC 859, RFC 860",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FB 03 FF FD 06 FF FD 06 FF FD 05",
+         "out": "FF FD 03 FF FB 06 FF FB 06 FF FB 05",
+         "events": "OPTION 3 remote on; OPTION 5 local on"},
+        {"in": "FF FB 05", "out": "FF FE 05"}
+      ]
+    },
+    {
+      "name": "status_send_is_answered",
+      "rfc": "RFC 859",
+      "setup": "server",
+      "flush": true,
+      "steps": [
+        {"in": "FF FD 01 FF FD 03 FF FB 1F FF FD 05", "out": "FF FB 05",
+         "events": "OPTION 1 local on; OPTION 3 local on; OPTION 31 remote on; OPTION 5 local on"},
+        {"in": "FF FA 05 01 FF F0", "out": "FF FA 05 00 FB 01 FB 03 FD 1F FB 05 FF F0", "flushes": 3}
+      ]
+    },
+    {
+      "name": "q_method_requests_and_queue",
+      "rfc": "RFC 1143 section 7",
+      "setup": "bare",
+      "use": [{"option": "binary", "policy": "both"}],
+      "steps": [
+        {"call": "request_local", "args": [0, 1], "rc": 0, "out": "FF FB 00"},
+        {"call": "request_local", "args": [0, 1], "rc": 0},
+        {"call": "request_local", "args": [0, 0], "rc": 0},
+        {"in": "FF FD 00", "out": "FF FC 00"},
+        {"in": "FF FE 00"},
+        {"call": "request_remote", "args": [0, 1], "rc": 0, "out": "FF FD 00"},
+        {"in": "FF FB 00", "events": "OPTION 0 remote on"}
+      ]
+    },
+    {
+      "name": "q_method_errors_warn",
+      "rfc": "RFC 1143 section 7",
+      "setup": "bare",
+      "use": [{"option": "binary", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 00", "out": "FF FD 00", "events": "OPTION 0 remote on"},
+        {"call": "request_remote", "args": [0, 0], "rc": 0, "out": "FF FE 00"},
+        {"in": "FF FB 00", "events": "WARN NEGOTIATION 0; OPTION 0 remote off"}
+      ]
+    },
+    {
+      "name": "requests_need_a_registered_option",
+      "rfc": "RFC 1143",
+      "setup": "server",
+      "steps": [
+        {"call": "request_local", "args": [24, 1], "rc": -1},
+        {"call": "request_remote", "args": [1, 1], "rc": -1},
+        {"call": "request_local", "args": [6, 1], "rc": -1}
+      ]
+    },
+    {
+      "name": "data_bytes",
+      "rfc": "RFC 854 page 11",
+      "setup": "server",
+      "steps": [
+        {"in": "61 62 FF FF 63 00 64 1B 5B 41 0D 00 0D 0A", "data": "61 62 FF 63 64 1B 5B 41 0D 0D 0A"}
+      ]
+    },
+    {
+      "name": "editing_commands_default",
+      "rfc": "RFC 854 page 13",
+      "setup": "server",
+      "steps": [
+        {"in": "78 FF F7 FF F8 FF F1 FF F6 79", "data": "78 79", "out": "0D 0A 5B 59 65 73 5D 0D 0A",
+         "events": "COMMAND EC; COMMAND EL"}
+      ]
+    },
+    {
+      "name": "editing_commands_mapped",
+      "rfc": "RFC 854 page 13",
+      "setup": "server",
+      "ayt": "07",
+      "map_ec_el": [8, 21],
+      "steps": [
+        {"in": "78 FF F7 FF F8 FF F1 FF F6 79", "data": "78 08 15 79", "out": "07"}
+      ]
+    },
+    {
+      "name": "ayt_without_answer_is_an_event",
+      "rfc": "RFC 854 page 13",
+      "setup": "server",
+      "ayt": "",
+      "steps": [
+        {"in": "FF F6", "events": "COMMAND AYT"}
+      ]
+    },
+    {
+      "name": "ayt_flood_gets_one_answer",
+      "rfc": "RFC 854 page 13",
+      "setup": "server",
+      "steps": [
+        {"in": "FF F6", "repeat": 128, "out": "0D 0A 5B 59 65 73 5D 0D 0A"}
+      ]
+    },
+    {
+      "name": "unterminated_subnegotiation_is_given_up",
+      "rfc": "OpenLibCLI 0.8.0",
+      "setup": "server",
+      "give_up": 64,
+      "steps": [
+        {"in": "FF FA 18"},
+        {"in": "7A", "repeat": 70, "data": "7A 7A 7A 7A 7A 7A", "events": "WARN SB_GIVEN_UP 24"},
+        {"in": "71", "data": "71"}
+      ]
+    },
+    {
+      "name": "subnegotiation_too_long_is_dropped",
+      "rfc": "B3 subnegotiation size",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FB 1F", "events": "OPTION 31 remote on"},
+        {"in": "FF FA 1F"},
+        {"in": "01", "repeat": 80},
+        {"in": "FF F0 71", "data": "71", "events": "WARN SB_TOO_LONG 31"}
+      ]
+    },
+    {
+      "name": "command_inside_subnegotiation_ends_it",
+      "rfc": "OpenLibCLI 0.8.0",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FA 18 00 FF F7 71", "data": "71", "events": "WARN SB_CUT 24; COMMAND EC"}
+      ]
+    },
+    {
+      "name": "request_inside_subnegotiation_ends_it",
+      "rfc": "OpenLibCLI 0.8.0",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FA 18 00 FF FB 18 71", "data": "71", "out": "FF FE 18", "events": "WARN SB_CUT 24"}
+      ]
+    },
+    {
+      "name": "sequences_split_across_reads",
+      "rfc": "RFC 854",
+      "setup": "server",
+      "chunk": 1,
+      "steps": [
+        {"in": "61 FF FF FF FD 18 FF FF 62", "data": "61 FF FF 62", "out": "FF FC 18"},
+        {"in": "FF FB 1F", "events": "OPTION 31 remote on"},
+        {"in": "FF FA 1F 01 FF FF 00 28 FF F0", "events": "WINDOW 511 40"}
+      ]
+    },
+    {
+      "name": "binary_keeps_nul",
+      "rfc": "RFC 856",
+      "setup": "bare",
+      "use": [{"option": "binary", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 00", "out": "FF FD 00", "events": "OPTION 0 remote on"},
+        {"in": "61 00 62 0D 00", "data": "61 00 62 0D 00"}
+      ]
+    },
+    {
+      "name": "unknown_command_and_stray_se",
+      "rfc": "RFC 854",
+      "setup": "server",
+      "steps": [
+        {"in": "FF 64 61 FF F0 62", "data": "61 62", "events": "WARN UNKNOWN_COMMAND 0; WARN OUT_OF_TURN 0"}
+      ]
+    },
+    {
+      "name": "commands_are_events",
+      "rfc": "RFC 854, RFC 1184",
+      "setup": "server",
+      "steps": [
+        {"in": "FF F4 FF F5 FF F3 FF EC FF ED FF EE FF F9 FF F2",
+         "events": "COMMAND IP; COMMAND AO; COMMAND BRK; COMMAND EOF; COMMAND SUSP; COMMAND ABORT"}
+      ]
+    },
+    {
+      "name": "eor_only_while_on",
+      "rfc": "RFC 885",
+      "setup": "bare",
+      "use": [{"option": "eor", "policy": "remote"}],
+      "steps": [
+        {"in": "FF EF", "events": "WARN OUT_OF_TURN 25"},
+        {"in": "FF FB 19", "out": "FF FD 19", "events": "OPTION 25 remote on"},
+        {"in": "FF EF", "events": "EOR"}
+      ]
+    },
+    {
+      "name": "timing_mark",
+      "rfc": "RFC 860",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FB 06", "out": "FF FE 06", "events": "WARN OUT_OF_TURN 6"},
+        {"in": "FF FC 06", "events": "WARN OUT_OF_TURN 6"},
+        {"call": "send_timing_mark", "rc": 0, "out": "FF FD 06"},
+        {"call": "send_timing_mark", "rc": 0, "out": "FF FD 06"},
+        {"in": "FF FB 06 FF FC 06", "events": "TM will; TM wont"}
+      ]
+    },
+    {
+      "name": "timing_mark_unregistered",
+      "rfc": "RFC 860",
+      "setup": "bare",
+      "steps": [
+        {"in": "FF FD 06", "out": "FF FC 06"},
+        {"call": "send_timing_mark", "rc": -1}
+      ]
+    },
+    {
+      "name": "naws_reports",
+      "rfc": "RFC 1073",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FA 1F 00 64 00 28 FF F0", "events": "WARN SB_NOT_ON 31"},
+        {"in": "FF FB 1F", "events": "OPTION 31 remote on"},
+        {"in": "FF FA 1F 00 64 00 28 FF F0 FF FA 1F 01 FF FF 00 28 FF F0 FF FA 1F 00 00 00 28 FF F0",
+         "events": "WINDOW 100 40; WINDOW 511 40; WINDOW 0 40"},
+        {"in": "FF FA 1F 00 50 00 FF F0 FF FA 1F 00 50 00 18 09 09 FF F0",
+         "events": "WARN SB_MALFORMED 31; WINDOW 80 24"}
+      ]
+    },
+    {
+      "name": "two_resizes_are_two_events",
+      "rfc": "RFC 1073",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FB 1F", "events": "OPTION 31 remote on"},
+        {"in": "FF FA 1F 00 50 00 28 FF F0 FF FA 1F 00 64 00 28 FF F0 78", "data": "78",
+         "events": "WINDOW 80 40; WINDOW 100 40"}
+      ]
+    },
+    {
+      "name": "subnegotiation_for_unregistered_option",
+      "rfc": "RFC 855",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FA 18 00 76 74 FF F0 FF FA FF F0", "events": "WARN SB_NOT_ON 24; WARN SB_MALFORMED 0"}
+      ]
+    },
+    {
+      "name": "status_is_received",
+      "rfc": "RFC 859",
+      "setup": "bare",
+      "use": [{"option": "status", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FA 05 00 FB 01 FD F0 F0 FA 1F 01 F0 F0 02 F0 FF F0", "events": "WARN SB_NOT_ON 5"},
+        {"in": "FF FB 05", "out": "FF FD 05", "events": "OPTION 5 remote on"},
+        {"in": "FF FA 05 00 FB 01 FD F0 F0 FA 1F 01 F0 F0 02 F0 FF F0",
+         "events": "STATUS WILL 1; STATUS DO 240; STATUS SB 31 01 F0 02"},
+        {"in": "FF FA 05 00 FB FF F0", "events": "WARN SB_MALFORMED 5"}
+      ]
+    },
+    {
+      "name": "status_flood_gets_one_is",
+      "rfc": "RFC 859",
+      "setup": "server",
+      "steps": [
+        {"in": "FF FD 05", "out": "FF FB 05", "events": "OPTION 5 local on"},
+        {"in": "FF FA 05 01 FF F0", "repeat": 20, "out": "FF FA 05 00 FB 05 FF F0"}
+      ]
+    },
+    {
+      "name": "own_option_raw_events",
+      "rfc": "RFC 855",
+      "setup": "bare",
+      "use": [{"option": 200, "policy": "remote"}],
+      "steps": [
+        {"in": "FF FA C8 68 FF FF 69 FF F0", "events": "WARN SB_NOT_ON 200"},
+        {"in": "FF FB C8", "out": "FF FD C8", "events": "OPTION 200 remote on"},
+        {"in": "FF FA C8 68 FF FF 69 FF F0", "events": "SB 200 68 FF 69"},
+        {"call": "send_sb", "args": [200], "bytes": "68 FF", "rc": 0, "out": "FF FA C8 68 FF FF FF F0"}
+      ]
+    },
+    {
+      "name": "output_escapes_iac",
+      "rfc": "RFC 854",
+      "setup": "server",
+      "steps": [
+        {"call": "write", "bytes": "61 FF 62", "rc": 3, "out": "61 FF FF 62"}
+      ]
+    },
+    {
+      "name": "bare_cr_is_sent_as_cr_nul",
+      "rfc": "RFC 854 page 11",
+      "setup": "server",
+      "steps": [
+        {"call": "write", "bytes": "61 0D 62 0D 0D 0A FF 0D", "rc": 8,
+         "out": "61 0D 00 62 0D 00 0D 0A FF FF 0D 00"},
+        {"call": "write", "bytes": "0D 0A", "rc": 2, "out": "0D 0A"}
+      ]
+    },
+    {
+      "name": "binary_output_is_not_mapped",
+      "rfc": "RFC 856",
+      "setup": "bare",
+      "use": [{"option": "binary", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 00", "out": "FF FB 00", "events": "OPTION 0 local on"},
+        {"call": "write", "bytes": "61 0D FF", "rc": 3, "out": "61 0D FF FF"}
+      ]
+    },
+    {
+      "name": "send_command_refusals",
+      "rfc": "RFC 854, RFC 858",
+      "setup": "server",
+      "steps": [
+        {"call": "send_command", "args": [249], "rc": -1},
+        {"call": "send_command", "args": [242], "rc": -1},
+        {"call": "send_command", "args": [240], "rc": -1},
+        {"call": "send_command", "args": [250], "rc": -1},
+        {"call": "send_command", "args": [251], "rc": -1},
+        {"call": "send_command", "args": [252], "rc": -1},
+        {"call": "send_command", "args": [253], "rc": -1},
+        {"call": "send_command", "args": [254], "rc": -1},
+        {"call": "send_command", "args": [255], "rc": -1},
+        {"call": "send_command", "args": [239], "rc": -1},
+        {"call": "send_command", "args": [0], "rc": -1},
+        {"call": "send_command", "args": [100], "rc": -1},
+        {"call": "end_record", "rc": -1},
+        {"call": "send_command", "args": [241], "rc": 0, "out": "FF F1"}
+      ]
+    },
+    {
+      "name": "protocol_replies_are_flushed",
+      "rfc": "OpenLibCLI 0.8.0",
+      "setup": "server",
+      "flush": true,
+      "steps": [
+        {"in": "FF FD 18 FF F6", "out": "FF FC 18 0D 0A 5B 59 65 73 5D 0D 0A", "flushes": 3},
+        {"call": "send_command", "args": [241], "rc": 0, "out": "FF F1", "flushes": 4},
+        {"call": "write", "bytes": "64", "rc": 1, "out": "64", "flushes": 4},
+        {"call": "flush", "rc": 0, "flushes": 5}
+      ]
+    }
+  ]
+}

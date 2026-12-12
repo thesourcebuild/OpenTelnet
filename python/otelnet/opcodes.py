@@ -1,0 +1,483 @@
+"""
+Telnet codes and their names: commands, NVT codes, every option of the IANA "Telnet
+Options" registry (last updated 2022-03-16), and the sub-codes of the options. The twin of
+src/otelnet_opcodes.h and .c, with the same names without the OTELNET_ prefix; a test
+compares the two tables entry by entry. The lookups never return None: a code with no
+name gives UNASSIGNED.
+"""
+
+UNASSIGNED = "UNASSIGNED"
+
+CMD_EOF = 236
+CMD_SUSP = 237
+CMD_ABORT = 238
+CMD_EOR = 239
+CMD_SE = 240
+CMD_NOP = 241
+CMD_DM = 242
+CMD_BRK = 243
+CMD_IP = 244
+CMD_AO = 245
+CMD_AYT = 246
+CMD_EC = 247
+CMD_EL = 248
+CMD_GA = 249
+CMD_SB = 250
+CMD_WILL = 251
+CMD_WONT = 252
+CMD_DO = 253
+CMD_DONT = 254
+CMD_IAC = 255
+NVT_NUL = 0
+NVT_BEL = 7
+NVT_BS = 8
+NVT_HT = 9
+NVT_LF = 10
+NVT_VT = 11
+NVT_FF = 12
+NVT_CR = 13
+OPT_BINARY = 0
+OPT_ECHO = 1
+OPT_RCP = 2
+OPT_SGA = 3
+OPT_NAMS = 4
+OPT_STATUS = 5
+OPT_TM = 6
+OPT_RCTE = 7
+OPT_NAOL = 8
+OPT_NAOP = 9
+OPT_NAOCRD = 10
+OPT_NAOHTS = 11
+OPT_NAOHTD = 12
+OPT_NAOFFD = 13
+OPT_NAOVTS = 14
+OPT_NAOVTD = 15
+OPT_NAOLFD = 16
+OPT_XASCII = 17
+OPT_LOGOUT = 18
+OPT_BM = 19
+OPT_DET = 20
+OPT_SUPDUP = 21
+OPT_SUPDUP_OUTPUT = 22
+OPT_SNDLOC = 23
+OPT_TTYPE = 24
+OPT_EOR = 25
+OPT_TUID = 26
+OPT_OUTMRK = 27
+OPT_TTYLOC = 28
+OPT_3270REGIME = 29
+OPT_X3PAD = 30
+OPT_NAWS = 31
+OPT_TSPEED = 32
+OPT_LFLOW = 33
+OPT_LINEMODE = 34
+OPT_XDISPLOC = 35
+OPT_ENVIRON = 36
+OPT_AUTHENTICATION = 37
+OPT_ENCRYPT = 38
+OPT_NEW_ENVIRON = 39
+OPT_TN3270E = 40
+OPT_XAUTH = 41
+OPT_CHARSET = 42
+OPT_RSP = 43
+OPT_COM_PORT = 44
+OPT_SUPPRESS_LOCAL_ECHO = 45
+OPT_START_TLS = 46
+OPT_KERMIT = 47
+OPT_SEND_URL = 48
+OPT_FORWARD_X = 49
+OPT_PRAGMA_LOGON = 138
+OPT_SSPI_LOGON = 139
+OPT_PRAGMA_HEARTBEAT = 140
+OPT_EXOPL = 255
+SB_IS = 0
+SB_SEND = 1
+SB_INFO = 2
+ENV_VAR = 0
+ENV_VALUE = 1
+ENV_ESC = 2
+ENV_USERVAR = 3
+CHARSET_REQUEST = 1
+CHARSET_ACCEPTED = 2
+CHARSET_REJECTED = 3
+CHARSET_TTABLE_IS = 4
+CHARSET_TTABLE_REJECTED = 5
+CHARSET_TTABLE_ACK = 6
+CHARSET_TTABLE_NAK = 7
+LFLOW_OFF = 0
+LFLOW_ON = 1
+LFLOW_RESTART_ANY = 2
+LFLOW_RESTART_XON = 3
+LM_MODE = 1
+LM_FORWARDMASK = 2
+LM_SLC = 3
+LM_MODE_EDIT = 1
+LM_MODE_TRAPSIG = 2
+LM_MODE_ACK = 4
+LM_MODE_SOFT_TAB = 8
+LM_MODE_LIT_ECHO = 16
+SLC_SYNCH = 1
+SLC_BRK = 2
+SLC_IP = 3
+SLC_AO = 4
+SLC_AYT = 5
+SLC_EOR = 6
+SLC_ABORT = 7
+SLC_EOF = 8
+SLC_SUSP = 9
+SLC_EC = 10
+SLC_EL = 11
+SLC_EW = 12
+SLC_RP = 13
+SLC_LNEXT = 14
+SLC_XON = 15
+SLC_XOFF = 16
+SLC_FORW1 = 17
+SLC_FORW2 = 18
+SLC_MCL = 19
+SLC_MCR = 20
+SLC_MCWL = 21
+SLC_MCWR = 22
+SLC_MCBOL = 23
+SLC_MCEOL = 24
+SLC_INSRT = 25
+SLC_OVER = 26
+SLC_ECR = 27
+SLC_EWR = 28
+SLC_EBOL = 29
+SLC_EEOL = 30
+SLC_COUNT = 30
+SLC_NOSUPPORT = 0
+SLC_CANTCHANGE = 1
+SLC_VALUE = 2
+SLC_DEFAULT = 3
+SLC_LEVELBITS = 3
+SLC_ACK = 128
+SLC_FLUSHIN = 64
+SLC_FLUSHOUT = 32
+CPC_SIGNATURE = 0
+CPC_SET_BAUDRATE = 1
+CPC_SET_DATASIZE = 2
+CPC_SET_PARITY = 3
+CPC_SET_STOPSIZE = 4
+CPC_SET_CONTROL = 5
+CPC_NOTIFY_LINESTATE = 6
+CPC_NOTIFY_MODEMSTATE = 7
+CPC_FLOWCONTROL_SUSPEND = 8
+CPC_FLOWCONTROL_RESUME = 9
+CPC_SET_LINESTATE_MASK = 10
+CPC_SET_MODEMSTATE_MASK = 11
+CPC_PURGE_DATA = 12
+CPC_SERVER_OFFSET = 100
+CPC_REQUEST = 0
+CPC_PARITY_NONE = 1
+CPC_PARITY_ODD = 2
+CPC_PARITY_EVEN = 3
+CPC_PARITY_MARK = 4
+CPC_PARITY_SPACE = 5
+CPC_STOPSIZE_1 = 1
+CPC_STOPSIZE_2 = 2
+CPC_STOPSIZE_1_5 = 3
+CPC_CONTROL_FLOW_REQUEST = 0
+CPC_CONTROL_FLOW_NONE = 1
+CPC_CONTROL_FLOW_XONXOFF = 2
+CPC_CONTROL_FLOW_HARDWARE = 3
+CPC_CONTROL_BREAK_REQUEST = 4
+CPC_CONTROL_BREAK_ON = 5
+CPC_CONTROL_BREAK_OFF = 6
+CPC_CONTROL_DTR_REQUEST = 7
+CPC_CONTROL_DTR_ON = 8
+CPC_CONTROL_DTR_OFF = 9
+CPC_CONTROL_RTS_REQUEST = 10
+CPC_CONTROL_RTS_ON = 11
+CPC_CONTROL_RTS_OFF = 12
+CPC_CONTROL_INFLOW_REQUEST = 13
+CPC_CONTROL_INFLOW_NONE = 14
+CPC_CONTROL_INFLOW_XONXOFF = 15
+CPC_CONTROL_INFLOW_HARDWARE = 16
+CPC_CONTROL_FLOW_DCD = 17
+CPC_CONTROL_INFLOW_DTR = 18
+CPC_CONTROL_FLOW_DSR = 19
+CPC_LINESTATE_TIMEOUT = 128
+CPC_LINESTATE_TSRE = 64
+CPC_LINESTATE_THRE = 32
+CPC_LINESTATE_BREAK = 16
+CPC_LINESTATE_FRAMING = 8
+CPC_LINESTATE_PARITY = 4
+CPC_LINESTATE_OVERRUN = 2
+CPC_LINESTATE_DATA = 1
+CPC_MODEMSTATE_CD = 128
+CPC_MODEMSTATE_RI = 64
+CPC_MODEMSTATE_DSR = 32
+CPC_MODEMSTATE_CTS = 16
+CPC_MODEMSTATE_DCD = 8
+CPC_MODEMSTATE_TERI = 4
+CPC_MODEMSTATE_DDSR = 2
+CPC_MODEMSTATE_DCTS = 1
+CPC_PURGE_RX = 1
+CPC_PURGE_TX = 2
+CPC_PURGE_BOTH = 3
+AUTH_IS = 0
+AUTH_SEND = 1
+AUTH_REPLY = 2
+AUTH_NAME = 3
+AUTH_TYPE_NULL = 0
+AUTH_TYPE_KERBEROS_V4 = 1
+AUTH_TYPE_KERBEROS_V5 = 2
+AUTH_TYPE_SPX = 3
+AUTH_TYPE_MINK = 4
+AUTH_TYPE_SRP = 5
+AUTH_TYPE_RSA = 6
+AUTH_TYPE_SSL = 7
+AUTH_TYPE_LOKI = 10
+AUTH_TYPE_SSA = 11
+AUTH_TYPE_KEA_SJ = 12
+AUTH_TYPE_KEA_SJ_INTEG = 13
+AUTH_TYPE_DSS = 14
+AUTH_TYPE_NTLM = 15
+AUTH_KRB4_AUTH = 0
+AUTH_KRB4_REJECT = 1
+AUTH_KRB4_ACCEPT = 2
+AUTH_KRB4_CHALLENGE = 3
+AUTH_KRB4_RESPONSE = 4
+AUTH_KRB4_FORWARD = 5
+AUTH_KRB4_FORWARD_ACCEPT = 6
+AUTH_KRB4_FORWARD_REJECT = 7
+AUTH_KRB4_EXP = 8
+AUTH_KRB4_PARAMS = 9
+AUTH_KRB5_AUTH = 0
+AUTH_KRB5_REJECT = 1
+AUTH_KRB5_ACCEPT = 2
+AUTH_KRB5_RESPONSE = 3
+AUTH_KRB5_FORWARD = 4
+AUTH_KRB5_FORWARD_ACCEPT = 5
+AUTH_KRB5_FORWARD_REJECT = 6
+AUTH_SRP_AUTH = 0
+AUTH_SRP_REJECT = 1
+AUTH_SRP_ACCEPT = 2
+AUTH_SRP_CHALLENGE = 3
+AUTH_SRP_RESPONSE = 4
+AUTH_SRP_EXP = 8
+AUTH_SRP_PARAMS = 9
+AUTH_KEA_CERTA_RA = 1
+AUTH_KEA_CERTB_RB_IVB_NONCEB = 2
+AUTH_KEA_IVA_RESPONSEB_NONCEA = 3
+AUTH_KEA_RESPONSEA = 4
+AUTH_DSS_INITIALIZE = 1
+AUTH_DSS_TOKENBA = 2
+AUTH_DSS_CERTA_TOKENAB = 3
+AUTH_DSS_CERTB_TOKENBA2 = 4
+ENCRYPT_IS = 0
+ENCRYPT_SUPPORT = 1
+ENCRYPT_REPLY = 2
+ENCRYPT_START = 3
+ENCRYPT_END = 4
+ENCRYPT_REQUEST_START = 5
+ENCRYPT_REQUEST_END = 6
+ENCRYPT_ENC_KEYID = 7
+ENCRYPT_DEC_KEYID = 8
+ENCRYPT_TYPE_NULL = 0
+ENCRYPT_TYPE_DES_CFB64 = 1
+ENCRYPT_TYPE_DES_OFB64 = 2
+ENCRYPT_TYPE_DES3_CFB64 = 3
+ENCRYPT_TYPE_DES3_OFB64 = 4
+ENCRYPT_TYPE_CAST5_40_CFB64 = 8
+ENCRYPT_TYPE_CAST5_40_OFB64 = 9
+ENCRYPT_TYPE_CAST128_CFB64 = 10
+ENCRYPT_TYPE_CAST128_OFB64 = 11
+ENCRYPT_TYPE_AES_CCM = 12
+ENCRYPT_CFB64_IV = 1
+ENCRYPT_CFB64_IV_OK = 2
+ENCRYPT_CFB64_IV_BAD = 3
+ENCRYPT_OFB64_IV = 1
+ENCRYPT_OFB64_IV_OK = 2
+ENCRYPT_OFB64_IV_BAD = 3
+
+_COMMAND_NAMES = (
+    'EOF',
+    'SUSP',
+    'ABORT',
+    'EOR',
+    'SE',
+    'NOP',
+    'DM',
+    'BRK',
+    'IP',
+    'AO',
+    'AYT',
+    'EC',
+    'EL',
+    'GA',
+    'SB',
+    'WILL',
+    'WONT',
+    'DO',
+    'DONT',
+    'IAC',
+)
+
+_OPTION_NAMES = (
+    'Binary Transmission',
+    'Echo',
+    'Reconnection',
+    'Suppress Go Ahead',
+    'Approx Message Size Negotiation',
+    'Status',
+    'Timing Mark',
+    'Remote Controlled Trans and Echo',
+    'Output Line Width',
+    'Output Page Size',
+    'Output Carriage-Return Disposition',
+    'Output Horizontal Tab Stops',
+    'Output Horizontal Tab Disposition',
+    'Output Formfeed Disposition',
+    'Output Vertical Tabstops',
+    'Output Vertical Tab Disposition',
+    'Output Linefeed Disposition',
+    'Extended ASCII',
+    'Logout',
+    'Byte Macro',
+    'Data Entry Terminal',
+    'SUPDUP',
+    'SUPDUP Output',
+    'Send Location',
+    'Terminal Type',
+    'End of Record',
+    'TACACS User Identification',
+    'Output Marking',
+    'Terminal Location Number',
+    'Telnet 3270 Regime',
+    'X.3 PAD',
+    'Negotiate About Window Size',
+    'Terminal Speed',
+    'Remote Flow Control',
+    'Linemode',
+    'X Display Location',
+    'Environment Option',
+    'Authentication Option',
+    'Encryption Option',
+    'New Environment Option',
+    'TN3270E',
+    'XAUTH',
+    'CHARSET',
+    'Telnet Remote Serial Port (RSP)',
+    'Com Port Control Option',
+    'Telnet Suppress Local Echo',
+    'Telnet Start TLS',
+    'KERMIT',
+    'SEND-URL',
+    'FORWARD_X',
+)
+
+_OPTION_NAMES_138 = (
+    'TELOPT PRAGMA LOGON',
+    'TELOPT SSPI LOGON',
+    'TELOPT PRAGMA HEARTBEAT',
+)
+
+_SLC_NAMES = (
+    'SLC_SYNCH',
+    'SLC_BRK',
+    'SLC_IP',
+    'SLC_AO',
+    'SLC_AYT',
+    'SLC_EOR',
+    'SLC_ABORT',
+    'SLC_EOF',
+    'SLC_SUSP',
+    'SLC_EC',
+    'SLC_EL',
+    'SLC_EW',
+    'SLC_RP',
+    'SLC_LNEXT',
+    'SLC_XON',
+    'SLC_XOFF',
+    'SLC_FORW1',
+    'SLC_FORW2',
+    'SLC_MCL',
+    'SLC_MCR',
+    'SLC_MCWL',
+    'SLC_MCWR',
+    'SLC_MCBOL',
+    'SLC_MCEOL',
+    'SLC_INSRT',
+    'SLC_OVER',
+    'SLC_ECR',
+    'SLC_EWR',
+    'SLC_EBOL',
+    'SLC_EEOL',
+)
+
+_AUTH_TYPE_NAMES = (
+    'NULL',
+    'KERBEROS_V4',
+    'KERBEROS_V5',
+    'SPX',
+    'MINK',
+    'SRP',
+    'RSA',
+    'SSL',
+    None,
+    None,
+    'LOKI',
+    'SSA',
+    'KEA_SJ',
+    'KEA_SJ_INTEG',
+    'DSS',
+    'NTLM',
+)
+
+_ENCRYPT_TYPE_NAMES = (
+    'NULL',
+    'DES_CFB64',
+    'DES_OFB64',
+    'DES3_CFB64',
+    'DES3_OFB64',
+    None,
+    None,
+    None,
+    'CAST5_40_CFB64',
+    'CAST5_40_OFB64',
+    'CAST128_CFB64',
+    'CAST128_OFB64',
+    'AES_CCM',
+)
+
+
+def _table_name(table, index):
+    name = UNASSIGNED
+    if 0 <= index < len(table) and table[index] is not None:
+        name = table[index]
+    return name
+
+
+def command_name(cmd):
+    """A command's mnemonic ("IAC", "WILL", "EOR", ...), or UNASSIGNED for 0..235."""
+    return _table_name(_COMMAND_NAMES, cmd - CMD_EOF)
+
+
+def option_name(opt):
+    """An option's name in the IANA registry, or UNASSIGNED."""
+    name = UNASSIGNED
+    if 0 <= opt < len(_OPTION_NAMES):
+        name = _OPTION_NAMES[opt]
+    elif OPT_PRAGMA_LOGON <= opt <= OPT_PRAGMA_HEARTBEAT:
+        name = _OPTION_NAMES_138[opt - OPT_PRAGMA_LOGON]
+    elif opt == OPT_EXOPL:
+        name = "Extended-Options-List"
+    return name
+
+
+def slc_name(function):
+    """An SLC function's name (RFC 1184 section 1), or UNASSIGNED outside 1..30."""
+    return _table_name(_SLC_NAMES, function - SLC_SYNCH)
+
+
+def auth_type_name(type):
+    """An AUTHENTICATION type's name in the IANA registry, or UNASSIGNED."""
+    return _table_name(_AUTH_TYPE_NAMES, type)
+
+
+def encrypt_type_name(type):
+    """An ENCRYPT type's name in the IANA registry, or UNASSIGNED."""
+    return _table_name(_ENCRYPT_TYPE_NAMES, type)

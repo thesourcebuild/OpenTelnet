@@ -1,0 +1,17 @@
+# Text files are stored with LF line endings; each checkout gets the platform's.
+*               text=auto
+
+*.c             text     linguist-language=C
+*.h             text     linguist-language=C
+*.cpp           text
+*.ino           text
+*.py            text     diff=python
+*.pyi           text     diff=python
+*.md            text     diff=markdown
+*.json          text
+*.txt           text
+*.cmake         text
+CMakeLists.txt  text
+*.properties    text
+*.toml          text
+*.sh            text     eol=lf
