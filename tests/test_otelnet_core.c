@@ -229,9 +229,9 @@ static void test_read_into_stops_before_control(void) {
  *=======================================================================================*/
 
 static void test_use_refusals(void) {
-  static const otelnet_option_t big = {201U, 100U, NULL, NULL};
-  static const otelnet_option_t own = {202U, 1U, NULL, NULL};
-  static const otelnet_option_t own2 = {203U, 1U, NULL, NULL};
+  static const otelnet_option_t big = {201U, 100U, NULL, NULL, 0U};
+  static const otelnet_option_t own = {202U, 1U, NULL, NULL, 0U};
+  static const otelnet_option_t own2 = {203U, 1U, NULL, NULL, 0U};
   otelnet_io_t io;
 
   TEST_START("use_refusals");
@@ -241,15 +241,24 @@ static void test_use_refusals(void) {
   ASSERT_EQ(otelnet_use(h_t, &big, NULL, OTELNET_POLICY_LOCAL), OTELNET_ERR); /* min_sb */
   ASSERT_EQ(otelnet_use(h_t, &own, NULL, OTELNET_POLICY_ONE_SHOT), OTELNET_ERR);
   ASSERT_EQ(otelnet_use(h_t, &own, NULL, OTELNET_POLICY_LOCAL), OTELNET_OK);
+  /* Our side of TTYPE needs its names; LINEMODE needs a state for either side. */
+  ASSERT_EQ(otelnet_use(h_t, &otelnet_opt_ttype, NULL, OTELNET_POLICY_LOCAL), OTELNET_ERR);
+  ASSERT_EQ(otelnet_use(h_t, &otelnet_opt_linemode, NULL, OTELNET_POLICY_REMOTE), OTELNET_ERR);
   ASSERT_EQ(otelnet_use(h_t, &otelnet_opt_eor, NULL, OTELNET_POLICY_LOCAL), OTELNET_OK);
   ASSERT_EQ(otelnet_use(h_t, &own2, NULL, OTELNET_POLICY_LOCAL), OTELNET_ERR); /* full */
+  h_open_bare(0U, false);
+  ASSERT_EQ(otelnet_use(h_t, &otelnet_opt_ttype, NULL, OTELNET_POLICY_REMOTE), OTELNET_OK);
   h_reset(0U);
   io = h_io(false);
   h_mem.slot_count = 4U;
   ASSERT_EQ(otelnet_server_init(&h_srv, &io, &h_mem), OTELNET_ERR); /* needs 5 */
+  h_mem.slot_count = 3U;
+  ASSERT_EQ(otelnet_client_init(&h_cli, &io, &h_mem), OTELNET_ERR); /* needs 4 */
   h_mem.slot_count = H_SLOTS;
   h_mem.sb_size = 4U;
   ASSERT_EQ(otelnet_server_init(&h_srv, &io, &h_mem), OTELNET_ERR); /* NAWS needs 5 */
+  h_mem.sb_size = 1U;
+  ASSERT_EQ(otelnet_client_init(&h_cli, &io, &h_mem), OTELNET_ERR); /* STATUS needs 2 */
 }
 
 static void test_init_starts_clean(void) {
@@ -382,6 +391,245 @@ static void test_random_streams(void) {
 }
 
 /*=======================================================================================
+ * Every option at once: cut payloads and random input
+ *=======================================================================================*/
+
+#define ALL_SB 128U /* LINEMODE needs 92 */
+
+/** The options that carry state, with the same settings each time. */
+static otelnet_naws_t s_naws;
+static otelnet_ttype_t s_ttype;
+static otelnet_tspeed_t s_tspeed;
+static otelnet_xdisploc_t s_xdisploc;
+static otelnet_environ_t s_env_new;
+static otelnet_environ_t s_env_old;
+static otelnet_charset_t s_charset;
+static otelnet_lflow_t s_lflow;
+static otelnet_linemode_t s_linemode;
+static otelnet_comport_t s_comport;
+
+/** Every option OpenTelnet has, both sides (TIMING-MARK one-shot), on a fresh connection:
+ *  a server (its own five keep their policies) or a bare one. */
+static void open_all_options(size_t chunk, bool flush, bool server) {
+  static const char *const names[] = {"XTERM", "VT100"};
+  static const char *const sets[] = {"UTF-8", "ISO-8859-1"};
+  static const otelnet_env_var_t vars[] = {
+      {OTELNET_ENV_VAR, {(const uint8_t *)"USER", 4U}, {(const uint8_t *)"joe", 3U}, false},
+      {OTELNET_ENV_USERVAR, {(const uint8_t *)"X\001", 2U}, {(const uint8_t *)"\377", 1U}, false},
+  };
+  static const otelnet_slc_t slc[OTELNET_SLC_COUNT] = {
+      {0U, 0U}, {0U, 0U}, {OTELNET_SLC_VALUE | OTELNET_SLC_FLUSHOUT, 3U}, {0U, 0U}, {0U, 0U},
+      {0U, 0U}, {0U, 0U}, {OTELNET_SLC_CANTCHANGE, 4U}, {0U, 0U}, {OTELNET_SLC_VALUE, 127U},
+  };
+  const otelnet_option_t *const options[] = {
+      &otelnet_opt_binary,   &otelnet_opt_echo,    &otelnet_opt_sga,      &otelnet_opt_status,
+      &otelnet_opt_tm,       &otelnet_opt_ttype,   &otelnet_opt_eor,      &otelnet_opt_naws,
+      &otelnet_opt_tspeed,   &otelnet_opt_lflow,   &otelnet_opt_linemode, &otelnet_opt_xdisploc,
+      &otelnet_opt_environ,  &otelnet_opt_new_environ, &otelnet_opt_charset, &otelnet_opt_comport,
+  };
+  void *const states[] = {NULL,        NULL,     NULL,        NULL,        NULL,       &s_ttype,
+                          NULL,        &s_naws,  &s_tspeed,   &s_lflow,    &s_linemode, &s_xdisploc,
+                          &s_env_old,  &s_env_new, &s_charset, &s_comport};
+
+  h_sb_size = ALL_SB;
+  h_slot_count = H_SLOTS_MAX;
+  if (server) {
+    h_open_server(chunk, flush, false);
+  } else {
+    h_open_bare(chunk, flush);
+  }
+  h_sb_size = H_SB_SIZE;
+  h_slot_count = H_SLOTS;
+  memset(&s_naws, 0, sizeof(s_naws));
+  memset(&s_ttype, 0, sizeof(s_ttype));
+  s_ttype.names = names;
+  s_ttype.count = 2U;
+  s_tspeed.tx = 38400U;
+  s_tspeed.rx = 9600U;
+  s_xdisploc.display = "h:0";
+  memset(&s_env_new, 0, sizeof(s_env_new));
+  s_env_new.vars = vars;
+  s_env_new.count = 2U;
+  s_env_old = s_env_new;
+  memset(&s_charset, 0, sizeof(s_charset));
+  s_charset.names = sets;
+  s_charset.count = 2U;
+  s_lflow.restart = OTELNET_LFLOW_RESTART_XON;
+  memset(&s_linemode, 0, sizeof(s_linemode));
+  s_linemode.mode = OTELNET_LM_MODE_EDIT;
+  s_linemode.slc = slc;
+  memset(&s_comport, 0, sizeof(s_comport));
+  for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
+    uint8_t policy = (options[i] == &otelnet_opt_tm)
+                         ? OTELNET_POLICY_ONE_SHOT
+                         : (uint8_t)(OTELNET_POLICY_LOCAL | OTELNET_POLICY_REMOTE);
+
+    /* The server's own five are already registered: that use is refused. */
+    (void)otelnet_use(h_t, options[i], states[i], policy);
+  }
+}
+
+/** One whole message of each option, payload after the option byte. */
+typedef struct {
+  uint8_t option;
+  uint8_t len;
+  uint8_t payload[24];
+} cut_case_t;
+
+static const cut_case_t k_cuts[] = {
+    {OTELNET_OPT_TTYPE, 3U, {0, 'X', 'T'}},
+    {OTELNET_OPT_TTYPE, 1U, {1}},
+    {OTELNET_OPT_TSPEED, 11U, {0, '3', '8', '4', '0', '0', ',', '9', '6', '0', '0'}},
+    {OTELNET_OPT_XDISPLOC, 4U, {0, 'h', ':', '0'}},
+    {OTELNET_OPT_LFLOW, 1U, {2}},
+    {OTELNET_OPT_NEW_ENVIRON, 10U, {0, 0, 'U', 2, 1, 1, 'j', 3, 'S', 1}},
+    {OTELNET_OPT_NEW_ENVIRON, 4U, {1, 0, 'U', 3}},
+    {OTELNET_OPT_ENVIRON, 9U, {0, 3, 'A', 0, 1, 'B', 1, 'C', 0}},
+    {OTELNET_OPT_ENVIRON, 3U, {1, 1, 'U'}},
+    {OTELNET_OPT_CHARSET, 17U, {1, '[', 'T', 'T', 'A', 'B', 'L', 'E', ' ', ']', 1, ';', 'U', 'T', 'F', '-', '8'}},
+    {OTELNET_OPT_CHARSET, 6U, {2, 'U', 'T', 'F', '-', '8'}},
+    {OTELNET_OPT_CHARSET, 2U, {4, 1}},
+    {OTELNET_OPT_LINEMODE, 2U, {1, 3}},
+    {OTELNET_OPT_LINEMODE, 13U, {3, 3, 2, 3, 0, 3, 0, 31, 2, 5, 10, 0x82, 8}},
+    {OTELNET_OPT_LINEMODE, 5U, {OTELNET_CMD_DO, 2, 0xFF, 0, 1}},
+    {OTELNET_OPT_LINEMODE, 2U, {OTELNET_CMD_WILL, 2}},
+    {OTELNET_OPT_COM_PORT, 5U, {1, 0, 0, 0x25, 0x80}},
+    {OTELNET_OPT_COM_PORT, 2U, {0, 'a'}},
+    {OTELNET_OPT_COM_PORT, 5U, {101, 0, 0, 0, 1}},
+    {OTELNET_OPT_COM_PORT, 2U, {5, 7}},
+    {OTELNET_OPT_COM_PORT, 1U, {109}},
+    {OTELNET_OPT_STATUS, 12U, {0, OTELNET_CMD_WILL, 1, OTELNET_CMD_DO, 240, 240, OTELNET_CMD_SB, 31, 0, 240, 240, 240}},
+    {OTELNET_OPT_STATUS, 1U, {1}},
+    {OTELNET_OPT_NAWS, 4U, {0, 80, 0, 24}},
+};
+
+/** IAC SB opt payload IAC SE, 0xFF doubled; the length written. */
+static size_t put_sb(uint8_t *out, uint8_t option, const uint8_t *payload, size_t len) {
+  size_t n = 0U;
+
+  out[n++] = IAC;
+  out[n++] = SB;
+  out[n++] = option;
+  for (size_t i = 0; i < len; i++) {
+    out[n++] = payload[i];
+    if (payload[i] == IAC) {
+      out[n++] = IAC;
+    }
+  }
+  out[n++] = IAC;
+  out[n++] = SE;
+  return n;
+}
+
+/** Every option on, both sides: the peer's DO and WILL for each, answered. */
+static void all_options_on(void) {
+  static const uint8_t codes[] = {0, 1, 3, 5, 24, 25, 31, 32, 33, 34, 35, 36, 39, 42, 44};
+  uint8_t raw[6U * sizeof(codes)];
+  uint8_t data[H_BUF_SIZE];
+  size_t n = 0U;
+
+  for (size_t i = 0; i < sizeof(codes); i++) {
+    raw[n++] = IAC;
+    raw[n++] = OTELNET_CMD_DO;
+    raw[n++] = codes[i];
+    raw[n++] = IAC;
+    raw[n++] = OTELNET_CMD_WILL;
+    raw[n++] = codes[i];
+  }
+  ASSERT(h_decode(raw, n, data) >= 0);
+}
+
+static void test_every_cut_payload(void) {
+  uint8_t raw[64];
+  uint8_t data[H_BUF_SIZE];
+  size_t messages = 0U;
+
+  TEST_START("every_cut_payload");
+  open_all_options(0U, false, false);
+  all_options_on();
+  for (size_t c = 0; c < sizeof(k_cuts) / sizeof(k_cuts[0]); c++) {
+    for (size_t cut = 0; cut <= k_cuts[c].len; cut++) {
+      size_t n = put_sb(raw, k_cuts[c].option, k_cuts[c].payload, cut);
+
+      ASSERT(h_decode(raw, n, data) == 0);
+      ASSERT(!h_t->ended && !otelnet_pending(h_t));
+      messages++;
+    }
+  }
+  h_fake.out_len = 0U;
+  h_events[0] = '\0';
+  ASSERT(messages > 100U);
+}
+
+/** Random input that often names an option or a sub-command. */
+static uint8_t random_option_byte(void) {
+  static const uint8_t codes[] = {0, 1, 3, 5, 6, 24, 25, 31, 32, 33, 34, 35, 36, 39, 42, 44};
+  uint32_t r = next_rand();
+  uint8_t byte;
+
+  switch (r % 8U) {
+  case 0U:
+    byte = IAC;
+    break;
+  case 1U:
+    byte = (uint8_t)(OTELNET_CMD_EOF + (next_rand() % 20U)); /* EOF .. IAC */
+    break;
+  case 2U:
+  case 3U:
+    byte = codes[next_rand() % sizeof(codes)];
+    break;
+  case 4U:
+    byte = (uint8_t)(next_rand() % 8U); /* IS, SEND, VAR, VALUE, ESC, MODE, SLC ... */
+    break;
+  default:
+    byte = (uint8_t)next_rand();
+    break;
+  }
+  return byte;
+}
+
+/** The digest of test_random_all_options: the Python twin must give the same. */
+#define RANDOM_ALL_DIGEST 0x4025EB3BU
+
+static void test_random_all_options(void) {
+  uint8_t raw[800];
+
+  TEST_START("random_all_options");
+  s_digest = 2166136261U;
+  s_rand = 88675123U;
+  for (int round = 0; round < 300; round++) {
+    size_t len = next_rand() % sizeof(raw);
+    size_t chunk = 1U + (next_rand() % (H_RX_SIZE + 20U));
+    int32_t rc;
+
+    open_all_options(chunk, (round % 2) == 0, (round % 3) == 0);
+    for (size_t i = 0; i < len; i++) {
+      raw[i] = random_option_byte();
+    }
+    h_peer_send(raw, len);
+    rc = otelnet_available(h_t);
+    while (rc > 0 || (rc == 0 && h_fake.in_pos < h_fake.in_len)) {
+      ASSERT(h_t->sb_len <= ALL_SB && !h_t->in_handler);
+      if (rc > 0) {
+        int32_t b = otelnet_read(h_t);
+        uint8_t byte = (uint8_t)b;
+
+        ASSERT(b >= 0);
+        digest_bytes(&byte, 1U);
+      }
+      digest_bytes(h_fake.out, h_fake.out_len);
+      digest_bytes((const uint8_t *)h_events, strlen(h_events));
+      h_fake.out_len = 0U;
+      h_events[0] = '\0';
+      rc = otelnet_available(h_t);
+    }
+    ASSERT(rc >= 0);
+    ASSERT(!otelnet_pending(h_t));
+  }
+  ASSERT_EQ(s_digest, RANDOM_ALL_DIGEST);
+}
+
+/*=======================================================================================
  * Main
  *=======================================================================================*/
 
@@ -411,6 +659,10 @@ int main(void) {
   printf("\n--- names, random input ---\n");
   RUN(test_names);
   RUN(test_random_streams);
+
+  printf("\n--- every option at once ---\n");
+  RUN(test_every_cut_payload);
+  RUN(test_random_all_options);
 
   printf("\n%d tests, %d failures\n", h_tests_run, h_tests_fail);
   return (h_tests_fail == 0) ? 0 : 1;

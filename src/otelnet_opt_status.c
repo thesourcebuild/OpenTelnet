@@ -24,15 +24,16 @@ static void otelnet_status_on_sb(otelnet_t *t, void *state, uint8_t *data, size_
 static void otelnet_status_send_is(otelnet_t *t);
 static void otelnet_status_put_code(otelnet_msg_t *m, uint8_t code);
 static bool otelnet_status_code(const uint8_t *data, size_t len, size_t *i, uint8_t *code);
-static bool otelnet_status_valid(const uint8_t *data, size_t len);
-static void otelnet_status_entries(otelnet_t *t, uint8_t *data, size_t len);
+static bool otelnet_status_valid(const uint8_t *data, size_t len, uint16_t *count);
+static void otelnet_status_entries(otelnet_t *t, uint8_t *data, size_t len, uint16_t count);
 
 /*=======================================================================================
  * Public Variables
  *=======================================================================================*/
 
 /* min_sb: the option byte and SEND. */
-const otelnet_option_t otelnet_opt_status = {OTELNET_OPT_STATUS, 2U, NULL, otelnet_status_on_sb};
+const otelnet_option_t otelnet_opt_status = {OTELNET_OPT_STATUS, 2U, NULL, otelnet_status_on_sb,
+                                             0U};
 
 /*=======================================================================================
  * Public Functions
@@ -66,12 +67,14 @@ static void otelnet_status_on_sb(otelnet_t *t, void *state, uint8_t *data, size_
       /* One IS per decoding call: the next would be the same. */
     }
   } else if (len >= 1U && data[0] == OTELNET_SB_IS) {
+    uint16_t count = 0U;
+
     if (!otelnet_remote_enabled(t, OTELNET_OPT_STATUS)) {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_STATUS);
-    } else if (!otelnet_status_valid(&data[1], len - 1U)) {
+    } else if (!otelnet_status_valid(&data[1], len - 1U, &count)) {
       otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_STATUS);
     } else {
-      otelnet_status_entries(t, &data[1], len - 1U);
+      otelnet_status_entries(t, &data[1], len - 1U, count);
     }
   } else {
     otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_STATUS);
@@ -138,17 +141,24 @@ static bool otelnet_status_code(const uint8_t *data, size_t len, size_t *i, uint
 /**
  * @brief Check a whole IS (after the IS byte) before any of its events: entries WILL x,
  *        DO x, or SB x params SE, with every SE in a code or a parameter doubled.
+ *
+ * @param[out] count  The number of entries (at most UINT16_MAX).
  */
-static bool otelnet_status_valid(const uint8_t *data, size_t len) {
+static bool otelnet_status_valid(const uint8_t *data, size_t len, uint16_t *count) {
   bool ok = true;
   size_t i = 0U;
 
+  *count = 0U;
   while (ok && i < len) {
     uint8_t verb = data[i];
     uint8_t code = 0U;
 
     i++;
-    if (verb == OTELNET_CMD_WILL || verb == OTELNET_CMD_DO) {
+    ok = (*count < UINT16_MAX);
+    (*count)++;
+    if (!ok) {
+      /* More entries than an event can number. */
+    } else if (verb == OTELNET_CMD_WILL || verb == OTELNET_CMD_DO) {
       ok = otelnet_status_code(data, len, &i, &code);
     } else if (verb == OTELNET_CMD_SB) {
       bool found = false;
@@ -173,10 +183,20 @@ static bool otelnet_status_valid(const uint8_t *data, size_t len) {
   return ok;
 }
 
-/** @brief One @c OTELNET_EV_STATUS per entry of a checked IS. Stops if the handler ends. */
-static void otelnet_status_entries(otelnet_t *t, uint8_t *data, size_t len) {
+/**
+ * @brief One @c OTELNET_EV_STATUS per entry of a checked IS, or one with @c count 0 for an
+ *        empty IS. Stops if the handler ends the connection.
+ */
+static void otelnet_status_entries(otelnet_t *t, uint8_t *data, size_t len, uint16_t count) {
   size_t i = 0U;
+  uint16_t index = 0U;
 
+  if (count == 0U) {
+    otelnet_event_t ev;
+
+    otelnet_i_event(&ev, OTELNET_EV_STATUS);
+    otelnet_i_emit(t, &ev);
+  }
   while (i < len && !t->ended) {
     otelnet_event_t ev;
     uint8_t verb = data[i];
@@ -184,6 +204,9 @@ static void otelnet_status_entries(otelnet_t *t, uint8_t *data, size_t len) {
     i++;
     otelnet_i_event(&ev, OTELNET_EV_STATUS);
     ev.status.verb = verb;
+    ev.status.index = index;
+    ev.status.count = count;
+    index++;
     (void)otelnet_status_code(data, len, &i, &ev.status.option);
     if (verb == OTELNET_CMD_SB) {
       size_t start = i;

@@ -14,6 +14,24 @@ and the Python twin run the same cases under the same names:
 
 `tests/test_repository.py` fails when a case is missing here.
 
+## Vectors: `client.json`
+
+| Case | Source |
+| --- | --- |
+| `client_offer_and_policies` | RFC 854, RFC 857, RFC 858, RFC 1143 |
+| `client_naws_sent_when_on` | RFC 1073 |
+| `client_answers_the_server_first` | RFC 1143 |
+| `client_keys_in_binary` | RFC 854 page 11, RFC 856 |
+| `status_empty_is` | RFC 859 |
+
+## Vectors: `comport.json`
+
+| Case | Source |
+| --- | --- |
+| `comport_access_server` | RFC 2217 sections 1 to 5 |
+| `comport_client` | RFC 2217 sections 1 to 5 |
+| `comport_without_binary` | RFC 2217, RFC 856 |
+
 ## Vectors: `core.json`
 
 | Case | Source |
@@ -55,6 +73,47 @@ and the Python twin run the same cases under the same names:
 | `send_command_refusals` | RFC 854, RFC 858 |
 | `protocol_replies_are_flushed` | OpenLibCLI 0.8.0 |
 
+## Vectors: `linemode.json`
+
+| Case | Source |
+| --- | --- |
+| `linemode_server_rfc1184_example` | RFC 1184 sections 2, 5.5 and 5.10 |
+| `linemode_client_exports_and_follows` | RFC 1184 sections 2, 5.2, 5.5 and 5.8 |
+| `linemode_server_without_characters` | RFC 1184 sections 5.5 and 5.9 |
+| `linemode_server_with_characters` | RFC 1184 sections 5.5 and 5.9 |
+| `linemode_forwardmask_sizes` | RFC 1184 sections 2.3 and 5.6 |
+
+## Vectors: `options.json`
+
+| Case | Source |
+| --- | --- |
+| `ttype_server_asks_for_names` | RFC 1091 sections 5 and 8 |
+| `ttype_client_cycles_its_list` | RFC 1091 sections 6 and 8 |
+| `ttype_empty_list_answers_unknown` | RFC 1091 section 6 |
+| `ttype_name_with_iac_is_doubled` | RFC 854 page 14 |
+| `ttype_direction_and_malformed` | RFC 1091 section 5 |
+| `tspeed_server_reads_speeds` | RFC 1079 section 4 |
+| `tspeed_client_answers` | RFC 1079 section 4 |
+| `xdisploc_server_reads_display` | RFC 1096 section 4 |
+| `xdisploc_client_answers` | RFC 1096 section 4 |
+| `lflow_server_restart_any` | RFC 1372 section 5 |
+| `lflow_server_restart_xon` | RFC 1372 section 5 |
+| `lflow_client_events` | RFC 1372 sections 2 and 5 |
+| `new_environ_server_reads_variables` | RFC 1572 sections 2 and 6 |
+| `new_environ_client_answers_send` | RFC 1572 sections 2 and 6 |
+| `old_environ_only_without_new_environ` | RFC 1572 section 6, RFC 1571 |
+| `old_environ_client_follows_a_swapped_server` | RFC 1571 sections 2 and 4 |
+| `old_environ_client_with_a_correct_server` | RFC 1408, RFC 1571 section 4 |
+| `old_environ_server_correct_client` | RFC 1571 sections 3 and 5 |
+| `old_environ_server_swapped_by_counts` | RFC 1571 sections 3 and 5 |
+| `old_environ_server_swapped_by_names` | RFC 1571 sections 3 and 5 |
+| `old_environ_server_swapped_by_empty_var` | RFC 1571 sections 3 and 5 |
+| `old_environ_server_swapped_by_first_value` | RFC 1571 sections 3 and 5 |
+| `charset_request_is_answered` | RFC 2066 section 2 |
+| `charset_our_request_and_its_answers` | RFC 2066 section 2 |
+| `charset_crossing_requests_server` | RFC 2066 section 2 |
+| `charset_crossing_requests_client` | RFC 2066 section 2 |
+
 ## Procedural cases: `test_otelnet_core`
 
 | Case | Checks |
@@ -73,7 +132,9 @@ and the Python twin run the same cases under the same names:
 | `end_inside_the_handler` | B3: otelnet_end() inside the handler: no further event |
 | `handler_changes_take_effect_next` | B3: otelnet_use() and set_handler() inside the handler |
 | `read_into_stops_before_control` | RFC 860; B3: read_into's two steps |
-| `use_refusals` | B3: full table, min_sb, duplicate, ONE_SHOT misuse; the server's minimums |
+| `use_refusals` | B3: full table, min_sb, duplicate, ONE_SHOT misuse, a missing state; the server's and the client's minimums |
 | `init_starts_clean` | B3: otelnet_init() clears everything |
 | `names` | B2: the lookups, IANA registry 2022-03-16, RFC 1184, RFC 2941, RFC 2946 |
 | `random_streams` | B8: 400 random streams, the bounds kept, and the same digest in C and Python |
+| `every_cut_payload` | B8: a message of each option cut at every length, every option on both sides (ASan) |
+| `random_all_options` | B8: 300 random streams through every option, the same digest in C and Python |

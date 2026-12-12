@@ -1,0 +1,369 @@
+{
+  "about": "Byte-level cases of TERMINAL-TYPE, TERMINAL-SPEED, X-DISPLAY-LOCATION, TOGGLE-FLOW-CONTROL, NEW-ENVIRON, the old ENVIRON and CHARSET, both sides. The format is core.json's; the options' states come from the case (ttype, tspeed, xdisploc, environ, charset, lflow).",
+  "cases": [
+    {
+      "name": "ttype_server_asks_for_names",
+      "rfc": "RFC 1091 sections 5 and 8",
+      "setup": "server",
+      "use": [{"option": "ttype", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 18", "out": "FF FD 18 FF FA 18 01 FF F0", "events": "OPTION 24 remote on"},
+        {"in": "FF FA 18 00 58 54 45 52 4D FF F0", "events": "TTYPE XTERM"},
+        {"call": "ttype_request", "rc": 0, "out": "FF FA 18 01 FF F0"},
+        {"in": "FF FA 18 00 56 54 31 30 30 FF F0", "events": "TTYPE VT100"}
+      ]
+    },
+    {
+      "name": "ttype_client_cycles_its_list",
+      "rfc": "RFC 1091 sections 6 and 8",
+      "setup": "bare",
+      "ttype": ["DEC-VT220", "DEC-VT100"],
+      "use": [{"option": "ttype", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 18", "out": "FF FB 18", "events": "OPTION 24 local on"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 32 32 30 FF F0"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 31 30 30 FF F0"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 31 30 30 FF F0"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 32 32 30 FF F0"},
+        {"in": "FF FE 18 FF FD 18", "out": "FF FC 18 FF FB 18", "events": "OPTION 24 local off; OPTION 24 local on"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 32 32 30 FF F0"}
+      ]
+    },
+    {
+      "name": "ttype_empty_list_answers_unknown",
+      "rfc": "RFC 1091 section 6",
+      "setup": "bare",
+      "use": [{"option": "ttype", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 18", "out": "FF FB 18", "events": "OPTION 24 local on"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 55 4E 4B 4E 4F 57 4E FF F0"}
+      ]
+    },
+    {
+      "name": "ttype_name_with_iac_is_doubled",
+      "rfc": "RFC 854 page 14",
+      "setup": "bare",
+      "ttype": ["A\u00ffB"],
+      "use": [{"option": "ttype", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 18", "out": "FF FB 18", "events": "OPTION 24 local on"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 41 FF FF 42 FF F0"}
+      ]
+    },
+    {
+      "name": "ttype_direction_and_malformed",
+      "rfc": "RFC 1091 section 5",
+      "setup": "bare",
+      "use": [{"option": "ttype", "policy": "local"}],
+      "steps": [
+        {"in": "FF FA 18 01 FF F0", "events": "WARN SB_NOT_ON 24"},
+        {"in": "FF FD 18", "out": "FF FB 18", "events": "OPTION 24 local on"},
+        {"in": "FF FA 18 00 41 FF F0", "events": "WARN SB_NOT_ON 24"},
+        {"in": "FF FA 18 00 FF F0", "events": "WARN SB_MALFORMED 24"},
+        {"in": "FF FA 18 01 01 FF F0", "events": "WARN SB_MALFORMED 24"},
+        {"call": "ttype_request", "rc": -1}
+      ]
+    },
+    {
+      "name": "tspeed_server_reads_speeds",
+      "rfc": "RFC 1079 section 4",
+      "setup": "server",
+      "use": [{"option": "tspeed", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 20", "out": "FF FD 20 FF FA 20 01 FF F0", "events": "OPTION 32 remote on"},
+        {"in": "FF FA 20 00 33 38 34 30 30 2C 39 36 30 30 FF F0", "events": "TSPEED 38400 9600"},
+        {"in": "FF FA 20 00 34 32 39 34 39 36 37 32 39 35 2C 30 FF F0", "events": "TSPEED 4294967295 0"},
+        {"in": "FF FA 20 00 34 32 39 34 39 36 37 32 39 36 2C 31 FF F0", "events": "WARN SB_MALFORMED 32"},
+        {"in": "FF FA 20 00 30 33 38 34 2C 31 FF F0", "events": "WARN SB_MALFORMED 32"},
+        {"in": "FF FA 20 00 31 32 30 30 FF F0", "events": "WARN SB_MALFORMED 32"},
+        {"in": "FF FA 20 00 2C 31 FF F0", "events": "WARN SB_MALFORMED 32"},
+        {"in": "FF FA 20 00 31 2C 32 2C 33 FF F0", "events": "WARN SB_MALFORMED 32"},
+        {"in": "FF FA 20 00 31 32 20 30 30 2C 31 FF F0", "events": "WARN SB_MALFORMED 32"},
+        {"call": "tspeed_request", "rc": 0, "out": "FF FA 20 01 FF F0"}
+      ]
+    },
+    {
+      "name": "tspeed_client_answers",
+      "rfc": "RFC 1079 section 4",
+      "setup": "bare",
+      "tspeed": [4294967295, 0],
+      "use": [{"option": "tspeed", "policy": "local"}],
+      "steps": [
+        {"in": "FF FA 20 01 FF F0", "events": "WARN SB_NOT_ON 32"},
+        {"in": "FF FD 20", "out": "FF FB 20", "events": "OPTION 32 local on"},
+        {"in": "FF FA 20 01 FF F0", "out": "FF FA 20 00 34 32 39 34 39 36 37 32 39 35 2C 30 FF F0"}
+      ]
+    },
+    {
+      "name": "xdisploc_server_reads_display",
+      "rfc": "RFC 1096 section 4",
+      "setup": "server",
+      "use": [{"option": "xdisploc", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 23", "out": "FF FD 23 FF FA 23 01 FF F0", "events": "OPTION 35 remote on"},
+        {"in": "FF FA 23 00 68 6F 73 74 3A 30 2E 30 FF F0", "events": "XDISPLOC host:0.0"},
+        {"in": "FF FA 23 00 FF F0", "events": "WARN SB_MALFORMED 35"},
+        {"call": "xdisploc_request", "rc": 0, "out": "FF FA 23 01 FF F0"}
+      ]
+    },
+    {
+      "name": "xdisploc_client_answers",
+      "rfc": "RFC 1096 section 4",
+      "setup": "bare",
+      "xdisploc": "sri-nic.arpa:0.0",
+      "use": [{"option": "xdisploc", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 23", "out": "FF FB 23", "events": "OPTION 35 local on"},
+        {"in": "FF FA 23 01 FF F0", "out": "FF FA 23 00 73 72 69 2D 6E 69 63 2E 61 72 70 61 3A 30 2E 30 FF F0"},
+        {"call": "xdisploc_request", "rc": -1}
+      ]
+    },
+    {
+      "name": "lflow_server_restart_any",
+      "rfc": "RFC 1372 section 5",
+      "setup": "server",
+      "use": [{"option": "lflow", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 21", "out": "FF FD 21 FF FA 21 02 FF F0", "events": "OPTION 33 remote on"},
+        {"call": "lflow_send", "args": [0], "rc": 0, "out": "FF FA 21 00 FF F0"},
+        {"call": "lflow_send", "args": [4], "rc": -1},
+        {"call": "lflow_set_restart", "args": [3], "rc": -1},
+        {"in": "FF FA 21 01 FF F0", "events": "WARN SB_NOT_ON 33"}
+      ]
+    },
+    {
+      "name": "lflow_server_restart_xon",
+      "rfc": "RFC 1372 section 5",
+      "setup": "server",
+      "lflow": 3,
+      "use": [{"option": "lflow", "policy": "remote"}],
+      "steps": [
+        {"call": "lflow_set_restart", "args": [1], "rc": -1},
+        {"in": "FF FB 21", "out": "FF FD 21 FF FA 21 03 FF F0", "events": "OPTION 33 remote on"},
+        {"call": "lflow_set_restart", "args": [2], "rc": 0},
+        {"in": "FF FC 21 FF FB 21", "out": "FF FE 21 FF FD 21 FF FA 21 02 FF F0", "events": "OPTION 33 remote off; OPTION 33 remote on"}
+      ]
+    },
+    {
+      "name": "lflow_client_events",
+      "rfc": "RFC 1372 sections 2 and 5",
+      "setup": "bare",
+      "use": [{"option": "lflow", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 21", "out": "FF FB 21", "events": "LFLOW 1; OPTION 33 local on"},
+        {"in": "FF FA 21 00 FF F0 FF FA 21 02 FF F0 FF FA 21 03 FF F0 FF FA 21 01 FF F0", "events": "LFLOW 0; LFLOW 2; LFLOW 3; LFLOW 1"},
+        {"in": "FF FA 21 04 FF F0", "events": "WARN SB_MALFORMED 33"},
+        {"in": "FF FA 21 00 00 FF F0", "events": "WARN SB_MALFORMED 33"},
+        {"call": "lflow_send", "args": [1], "rc": -1}
+      ]
+    },
+    {
+      "name": "new_environ_server_reads_variables",
+      "rfc": "RFC 1572 sections 2 and 6",
+      "setup": "server",
+      "use": [{"option": "new_environ", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 27", "out": "FF FD 27 FF FA 27 01 FF F0", "events": "OPTION 39 remote on"},
+        {"in": "FF FA 27 00 00 55 53 45 52 01 6A 6F 65 03 53 48 45 4C 4C 01 2F 62 69 6E 2F 73 68 00 44 49 53 50 4C 41 59 00 45 4D 50 54 59 01 FF F0", "events": "ENV 39 IS 0/4 VAR USER=joe; ENV 39 IS 1/4 USERVAR SHELL=/bin/sh; ENV 39 IS 2/4 VAR DISPLAY; ENV 39 IS 3/4 VAR EMPTY="},
+        {"in": "FF FA 27 00 FF F0", "events": "ENV 39 IS 0/0"},
+        {"in": "FF FA 27 02 03 41 02 00 42 01 02 02 02 03 FF FF FF F0", "events": "ENV 39 INFO 0/1 USERVAR A\\x00B=\\x02\\x03\\xFF"},
+        {"in": "FF FA 27 00 41 FF F0", "events": "WARN SB_MALFORMED 39"},
+        {"in": "FF FA 27 00 01 41 FF F0", "events": "WARN SB_MALFORMED 39"},
+        {"in": "FF FA 27 00 00 41 01 42 01 43 FF F0", "events": "WARN SB_MALFORMED 39"},
+        {"in": "FF FA 27 00 00 41 02 FF F0", "events": "WARN SB_MALFORMED 39"},
+        {"in": "FF FA 27 03 FF F0", "events": "WARN SB_MALFORMED 39"},
+        {"in": "FF FA 27 01 FF F0", "events": "WARN SB_NOT_ON 39"},
+        {"call": "environ_request", "args": [39], "vars": [["VAR", "USER"], ["USERVAR", ""]], "rc": 0, "out": "FF FA 27 01 00 55 53 45 52 03 FF F0"},
+        {"call": "environ_request", "args": [39], "rc": 0, "out": "FF FA 27 01 FF F0"},
+        {"call": "environ_request", "args": [36], "rc": -1}
+      ]
+    },
+    {
+      "name": "new_environ_client_answers_send",
+      "rfc": "RFC 1572 sections 2 and 6",
+      "setup": "bare",
+      "environ": [["VAR", "USER", "joe"], ["USERVAR", "SHELL", "/bin/sh"], ["VAR", "GONE", null], ["USERVAR", "X\u0001", "\u00ff"]],
+      "use": [{"option": "new_environ", "policy": "local"}],
+      "steps": [
+        {"call": "environ_info", "args": [39], "vars": [["VAR", "USER", "jim"]], "rc": -1},
+        {"in": "FF FD 27", "out": "FF FB 27", "events": "OPTION 39 local on"},
+        {"call": "environ_info", "args": [39], "vars": [["VAR", "USER", "jim"]], "rc": -1},
+        {"in": "FF FA 27 01 FF F0", "out": "FF FA 27 00 00 55 53 45 52 01 6A 6F 65 03 53 48 45 4C 4C 01 2F 62 69 6E 2F 73 68 00 47 4F 4E 45 03 58 02 01 01 FF FF FF F0"},
+        {"in": "FF FA 27 01 00 55 53 45 52 00 4E 4F 50 45 03 FF F0", "out": "FF FA 27 00 00 55 53 45 52 01 6A 6F 65 00 4E 4F 50 45 03 53 48 45 4C 4C 01 2F 62 69 6E 2F 73 68 03 58 02 01 01 FF FF FF F0"},
+        {"in": "FF FA 27 01 03 58 02 01 FF F0", "out": "FF FA 27 00 03 58 02 01 01 FF FF FF F0"},
+        {"in": "FF FA 27 01 00 FF F0", "out": "FF FA 27 00 00 55 53 45 52 01 6A 6F 65 00 47 4F 4E 45 FF F0"},
+        {"call": "environ_info", "args": [39], "vars": [["VAR", "USER", "jim"]], "rc": 0, "out": "FF FA 27 02 00 55 53 45 52 01 6A 69 6D FF F0"},
+        {"call": "environ_info", "args": [39], "vars": [["VAR", "GONE", null]], "rc": 0, "out": "FF FA 27 02 00 47 4F 4E 45 FF F0"},
+        {"in": "FF FA 27 01 01 41 FF F0", "events": "WARN SB_MALFORMED 39"},
+        {"in": "FF FA 27 00 FF F0", "events": "WARN SB_NOT_ON 39"},
+        {"in": "FF FE 27 FF FD 27", "out": "FF FC 27 FF FB 27", "events": "OPTION 39 local off; OPTION 39 local on"},
+        {"call": "environ_info", "args": [39], "vars": [["VAR", "USER", "jim"]], "rc": -1}
+      ]
+    },
+    {
+      "name": "old_environ_only_without_new_environ",
+      "rfc": "RFC 1572 section 6, RFC 1571",
+      "setup": "server",
+      "use": [{"option": "new_environ", "policy": "remote"}, {"option": "environ", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 27 FF FB 24", "out": "FF FD 27 FF FA 27 01 FF F0 FF FD 24", "events": "OPTION 39 remote on; OPTION 36 remote on"}
+      ]
+    },
+    {
+      "name": "old_environ_client_follows_a_swapped_server",
+      "rfc": "RFC 1571 sections 2 and 4",
+      "setup": "bare",
+      "environ": [["VAR", "USER", "joe"]],
+      "use": [{"option": "environ", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 24", "out": "FF FB 24", "events": "OPTION 36 local on"},
+        {"in": "FF FA 24 01 01 55 53 45 52 FF F0", "out": "FF FA 24 00 01 55 53 45 52 00 6A 6F 65 FF F0"},
+        {"in": "FF FA 24 01 FF F0", "out": "FF FA 24 00 01 55 53 45 52 00 6A 6F 65 FF F0"},
+        {"call": "environ_info", "args": [36], "vars": [["VAR", "USER", "jim"]], "rc": 0, "out": "FF FA 24 02 01 55 53 45 52 00 6A 69 6D FF F0"}
+      ]
+    },
+    {
+      "name": "old_environ_client_with_a_correct_server",
+      "rfc": "RFC 1408, RFC 1571 section 4",
+      "setup": "bare",
+      "environ": [["VAR", "USER", "joe"]],
+      "use": [{"option": "environ", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 24", "out": "FF FB 24", "events": "OPTION 36 local on"},
+        {"in": "FF FA 24 01 00 55 53 45 52 FF F0", "out": "FF FA 24 00 00 55 53 45 52 01 6A 6F 65 FF F0"},
+        {"in": "FF FA 24 01 00 55 53 45 52 01 58 FF F0", "events": "WARN SB_MALFORMED 36"}
+      ]
+    },
+    {
+      "name": "old_environ_server_correct_client",
+      "rfc": "RFC 1571 sections 3 and 5",
+      "setup": "server",
+      "use": [{"option": "environ", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 24", "out": "FF FD 24 FF FA 24 01 FF F0", "events": "OPTION 36 remote on"},
+        {"in": "FF FA 24 00 00 55 53 45 52 01 6A 6F 65 FF F0", "events": "ENV 36 IS 0/1 VAR USER=joe"},
+        {"in": "FF FA 24 00 03 41 00 42 00 43 FF F0", "events": "ENV 36 IS 0/3 USERVAR A; ENV 36 IS 1/3 VAR B; ENV 36 IS 2/3 VAR C"},
+        {"in": "FF FA 24 00 03 41 01 42 00 43 01 44 FF F0", "events": "ENV 36 IS 0/2 USERVAR A=B; ENV 36 IS 1/2 VAR C=D"},
+        {"in": "FF FA 24 00 03 58 01 00 59 FF F0", "events": "ENV 36 IS 0/2 USERVAR X=; ENV 36 IS 1/2 VAR Y"},
+        {"call": "environ_request", "args": [36], "vars": [["VAR", "USER"]], "rc": 0, "out": "FF FA 24 01 00 55 53 45 52 FF F0"}
+      ]
+    },
+    {
+      "name": "old_environ_server_swapped_by_counts",
+      "rfc": "RFC 1571 sections 3 and 5",
+      "setup": "server",
+      "use": [{"option": "environ", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 24", "out": "FF FD 24 FF FA 24 01 FF F0", "events": "OPTION 36 remote on"},
+        {"in": "FF FA 24 00 03 41 00 42 01 43 00 44 FF F0", "events": "ENV 36 IS 0/2 USERVAR A=B; ENV 36 IS 1/2 VAR C=D"},
+        {"in": "FF FA 24 00 00 4A 01 4B FF F0", "events": "WARN SB_MALFORMED 36"},
+        {"in": "FF FA 24 02 01 55 53 45 52 00 6A 69 6D FF F0", "events": "ENV 36 INFO 0/1 VAR USER=jim"},
+        {"call": "environ_request", "args": [36], "vars": [["VAR", "USER"]], "rc": 0, "out": "FF FA 24 01 01 55 53 45 52 FF F0"}
+      ]
+    },
+    {
+      "name": "old_environ_server_swapped_by_names",
+      "rfc": "RFC 1571 sections 3 and 5",
+      "setup": "server",
+      "use": [{"option": "environ", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 24", "out": "FF FD 24 FF FA 24 01 FF F0", "events": "OPTION 36 remote on"},
+        {"in": "FF FA 24 00 03 58 01 55 53 45 52 00 6A 6F 65 FF F0", "events": "ENV 36 IS 0/2 USERVAR X; ENV 36 IS 1/2 VAR USER=joe"}
+      ]
+    },
+    {
+      "name": "old_environ_server_swapped_by_empty_var",
+      "rfc": "RFC 1571 sections 3 and 5",
+      "setup": "server",
+      "use": [{"option": "environ", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 24", "out": "FF FD 24 FF FA 24 01 FF F0", "events": "OPTION 36 remote on"},
+        {"in": "FF FA 24 00 03 58 00 01 59 FF F0", "events": "ENV 36 IS 0/2 USERVAR X=; ENV 36 IS 1/2 VAR Y"}
+      ]
+    },
+    {
+      "name": "old_environ_server_swapped_by_first_value",
+      "rfc": "RFC 1571 sections 3 and 5",
+      "setup": "server",
+      "use": [{"option": "environ", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 24", "out": "FF FD 24 FF FA 24 01 FF F0", "events": "OPTION 36 remote on"},
+        {"in": "FF FA 24 00 01 55 53 45 52 00 6A 6F 65 01 41 43 43 54 FF F0", "events": "ENV 36 IS 0/2 VAR USER=joe; ENV 36 IS 1/2 VAR ACCT"},
+        {"in": "FF FA 24 00 03 41 01 42 01 43 FF F0", "events": "ENV 36 IS 0/3 USERVAR A; ENV 36 IS 1/3 VAR B; ENV 36 IS 2/3 VAR C"}
+      ]
+    },
+    {
+      "name": "charset_request_is_answered",
+      "rfc": "RFC 2066 section 2",
+      "setup": "server",
+      "charset": ["UTF-8", "ISO-8859-1"],
+      "use": [{"option": "charset", "policy": "both"}],
+      "steps": [
+        {"in": "FF FA 2A 01 3B 55 54 46 2D 38 FF F0", "events": "WARN SB_NOT_ON 42"},
+        {"in": "FF FB 2A", "out": "FF FD 2A", "events": "OPTION 42 remote on"},
+        {"in": "FF FA 2A 01 3B 41 53 43 49 49 3B 75 74 66 2D 38 3B 49 53 4F 2D 38 38 35 39 2D 31 FF F0", "out": "FF FA 2A 02 75 74 66 2D 38 FF F0", "events": "CHARSET utf-8"},
+        {"in": "FF FA 2A 01 20 4B 4F 49 38 2D 52 FF F0", "out": "FF FA 2A 03 FF F0"},
+        {"in": "FF FA 2A 01 5B 54 54 41 42 4C 45 5D 01 3B 4B 4F 49 38 2D 52 3B 55 54 46 2D 38 FF F0", "out": "FF FA 2A 02 55 54 46 2D 38 FF F0", "events": "CHARSET UTF-8"},
+        {"in": "FF FA 2A 01 5B 54 54 41 42 4C 45 20 5D 01 3B 3B 49 53 4F 2D 38 38 35 39 2D 31 3B FF F0", "out": "FF FA 2A 02 49 53 4F 2D 38 38 35 39 2D 31 FF F0", "events": "CHARSET ISO-8859-1"},
+        {"in": "FF FA 2A 01 5B 54 54 41 42 4C 45 5D 00 3B 55 54 46 2D 38 FF F0", "events": "WARN SB_MALFORMED 42"},
+        {"in": "FF FA 2A 01 3B 3B FF F0", "events": "WARN SB_MALFORMED 42"},
+        {"in": "FF FA 2A 01 FF F0", "events": "WARN SB_MALFORMED 42"},
+        {"in": "FF FA 2A 08 FF F0", "events": "WARN SB_MALFORMED 42"},
+        {"call": "charset_request", "rc": -1}
+      ]
+    },
+    {
+      "name": "charset_our_request_and_its_answers",
+      "rfc": "RFC 2066 section 2",
+      "setup": "bare",
+      "charset": ["UTF-8", "ISO-8859-1"],
+      "use": [{"option": "charset", "policy": "both"}],
+      "steps": [
+        {"call": "charset_request", "rc": -1},
+        {"in": "FF FD 2A", "out": "FF FB 2A", "events": "OPTION 42 local on"},
+        {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 3B 49 53 4F 2D 38 38 35 39 2D 31 FF F0"},
+        {"call": "charset_request", "rc": -1},
+        {"in": "FF FA 2A 02 69 73 6F 2D 38 38 35 39 2D 31 FF F0", "events": "CHARSET iso-8859-1"},
+        {"in": "FF FA 2A 02 55 54 46 2D 38 FF F0", "events": "WARN SB_NOT_ON 42"},
+        {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 3B 49 53 4F 2D 38 38 35 39 2D 31 FF F0"},
+        {"in": "FF FA 2A 03 FF F0", "events": "CHARSET none"},
+        {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 3B 49 53 4F 2D 38 38 35 39 2D 31 FF F0"},
+        {"in": "FF FA 2A 04 01 3B 58 3B 38 FF F0", "out": "FF FA 2A 05 FF F0", "events": "CHARSET none"},
+        {"in": "FF FA 2A 06 FF F0", "events": "WARN SB_NOT_ON 42"},
+        {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 3B 49 53 4F 2D 38 38 35 39 2D 31 FF F0"},
+        {"in": "FF FA 2A 02 4B 4F 49 38 2D 52 FF F0", "events": "WARN SB_MALFORMED 42"},
+        {"in": "FF FA 2A 03 FF F0", "events": "WARN SB_NOT_ON 42"},
+        {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 3B 49 53 4F 2D 38 38 35 39 2D 31 FF F0"},
+        {"in": "FF FA 2A 03 00 FF F0", "events": "WARN SB_MALFORMED 42"},
+        {"in": "FF FE 2A", "out": "FF FC 2A", "events": "OPTION 42 local off"},
+        {"in": "FF FA 2A 03 FF F0", "events": "WARN SB_NOT_ON 42"}
+      ]
+    },
+    {
+      "name": "charset_crossing_requests_server",
+      "rfc": "RFC 2066 section 2",
+      "setup": "server",
+      "charset": ["UTF-8"],
+      "use": [{"option": "charset", "policy": "both"}],
+      "steps": [
+        {"in": "FF FB 2A FF FD 2A", "out": "FF FD 2A FF FB 2A", "events": "OPTION 42 remote on; OPTION 42 local on"},
+        {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 FF F0"},
+        {"in": "FF FA 2A 01 3B 55 54 46 2D 38 FF F0", "out": "FF FA 2A 03 FF F0"},
+        {"in": "FF FA 2A 02 55 54 46 2D 38 FF F0", "events": "CHARSET UTF-8"}
+      ]
+    },
+    {
+      "name": "charset_crossing_requests_client",
+      "rfc": "RFC 2066 section 2",
+      "setup": "client",
+      "charset": ["UTF-8"],
+      "use": [{"option": "charset", "policy": "both"}],
+      "steps": [
+        {"in": "FF FB 2A FF FD 2A", "out": "FF FD 2A FF FB 2A", "events": "OPTION 42 remote on; OPTION 42 local on"},
+        {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 FF F0"},
+        {"in": "FF FA 2A 01 3B 55 54 46 2D 38 FF F0", "out": "FF FA 2A 02 55 54 46 2D 38 FF F0", "events": "CHARSET UTF-8"},
+        {"in": "FF FA 2A 03 FF F0", "events": "CHARSET none"}
+      ]
+    }
+  ]
+}

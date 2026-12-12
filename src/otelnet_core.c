@@ -53,7 +53,7 @@ static void otelnet_q_received(otelnet_t *t, otelnet_slot_t *slot, bool local, b
 static void otelnet_q_set(otelnet_t *t, otelnet_slot_t *slot, bool local, uint8_t q);
 static void otelnet_q_settled(otelnet_t *t, otelnet_slot_t *slot, bool local, bool refused);
 static void otelnet_reply(otelnet_t *t, uint8_t verb, uint8_t opt);
-static int8_t otelnet_request(otelnet_t *t, uint8_t opt, bool local, bool on);
+static int8_t otelnet_request(otelnet_t *t, uint8_t opt, bool local, bool on, bool decoder);
 static bool otelnet_is_data_ahead(const otelnet_t *t);
 
 /*=======================================================================================
@@ -91,7 +91,8 @@ int8_t otelnet_use(otelnet_t *t, const otelnet_option_t *option, void *state, ui
 
   if (t != NULL && option != NULL && one_shot_ok && !t->ended &&
       t->slots_used < t->mem.slot_count && otelnet_i_find(t, option->code) == NULL &&
-      (size_t)option->min_sb <= t->mem.sb_size) {
+      (size_t)option->min_sb <= t->mem.sb_size &&
+      (state != NULL || (policy & option->state_needed) == 0U)) {
     otelnet_slot_t *slot = &t->mem.slots[t->slots_used];
 
     slot->option = option;
@@ -322,11 +323,11 @@ void otelnet_end(otelnet_t *t) {
 }
 
 int8_t otelnet_request_local(otelnet_t *t, uint8_t opt, bool on) {
-  return otelnet_request(t, opt, true, on);
+  return otelnet_request(t, opt, true, on, false);
 }
 
 int8_t otelnet_request_remote(otelnet_t *t, uint8_t opt, bool on) {
-  return otelnet_request(t, opt, false, on);
+  return otelnet_request(t, opt, false, on, false);
 }
 
 bool otelnet_local_enabled(const otelnet_t *t, uint8_t opt) {
@@ -478,10 +479,40 @@ void otelnet_i_sb_none(otelnet_t *t, void *state, uint8_t *data, size_t len) {
   otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, t->mem.sb[0]);
 }
 
+int8_t otelnet_i_send_sb(otelnet_t *t, uint8_t opt, uint8_t cmd, const uint8_t *body, size_t len,
+                         bool decoder) {
+  static const uint8_t sb_start[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SB};
+  static const uint8_t sb_end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
+  otelnet_msg_t m;
+
+  otelnet_i_msg_begin(&m, t, decoder);
+  otelnet_i_msg_put(&m, sb_start, sizeof(sb_start));
+  otelnet_i_msg_put_escaped(&m, &opt, 1U);
+  otelnet_i_msg_put_escaped(&m, &cmd, 1U);
+  otelnet_i_msg_put_escaped(&m, body, len);
+  otelnet_i_msg_put(&m, sb_end, sizeof(sb_end));
+  return otelnet_i_msg_end(&m);
+}
+
+int8_t otelnet_i_request(otelnet_t *t, uint8_t opt, bool local, bool on) {
+  return otelnet_request(t, opt, local, on, true);
+}
+
+void otelnet_i_text_event(otelnet_t *t, otelnet_event_type_t type, const uint8_t *text,
+                          size_t len) {
+  otelnet_event_t ev;
+
+  otelnet_i_event(&ev, type);
+  ev.text.ptr = text;
+  ev.text.len = len;
+  otelnet_i_emit(t, &ev);
+}
+
 int8_t otelnet_i_offer(otelnet_t *t, const uint8_t *pairs, size_t count) {
-  uint8_t msg[3U * 8U];
+  uint8_t msg[3U * OTELNET_I_OFFER_MAX];
   int8_t rc = OTELNET_ERR;
-  bool valid = (t != NULL && pairs != NULL && count > 0U && count <= 8U && !t->ended);
+  bool valid = (t != NULL && pairs != NULL && count > 0U && count <= OTELNET_I_OFFER_MAX &&
+                !t->ended);
 
   for (size_t i = 0U; i < count && valid; i++) {
     uint8_t verb = pairs[2U * i];
@@ -967,10 +998,13 @@ static void otelnet_reply(otelnet_t *t, uint8_t verb, uint8_t opt) {
 }
 
 /**
- * @brief The application asks for one side of an option on or off (RFC 1143). The state
- *        changes only once the request is sent; no option code runs.
+ * @brief Ask for one side of an option on or off (RFC 1143). The state changes only once
+ *        the request is sent; no option code runs.
+ *
+ * @param[in] decoder  Made by an option's code on the receive path: a failed send ends the
+ *                     connection, as any reply from the decoder does.
  */
-static int8_t otelnet_request(otelnet_t *t, uint8_t opt, bool local, bool on) {
+static int8_t otelnet_request(otelnet_t *t, uint8_t opt, bool local, bool on, bool decoder) {
   int8_t rc = OTELNET_ERR;
   otelnet_slot_t *slot = otelnet_i_find(t, opt);
 
@@ -1013,7 +1047,7 @@ static int8_t otelnet_request(otelnet_t *t, uint8_t opt, bool local, bool on) {
       msg[0] = OTELNET_CMD_IAC;
       msg[1] = verb;
       msg[2] = opt;
-      rc = otelnet_i_send_message(t, msg, sizeof(msg), false);
+      rc = otelnet_i_send_message(t, msg, sizeof(msg), decoder);
     }
     if (rc == OTELNET_OK) {
       otelnet_q_set(t, slot, local, next);

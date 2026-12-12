@@ -39,6 +39,9 @@ ROLE_CLIENT = 2
 
 SB_GIVE_UP_DEFAULT = 1024
 
+# The most requests one offer sends (the client's: eight WILLs and DO SGA)
+OFFER_MAX = 16
+
 # Event types (the same numbers as otelnet_event_type_t)
 EV_NONE = 0
 EV_WINDOW = 1
@@ -119,11 +122,14 @@ class Event:
         self.text = b""
         self.tspeed_tx = 0
         self.tspeed_rx = 0
+        self.env_option = 0
         self.env_cmd = 0
         self.env_kind = 0
         self.env_name = b""
         self.env_has_value = False
         self.env_value = b""
+        self.env_index = 0
+        self.env_count = 0
         self.command = 0
         self.option_code = 0
         self.option_local = False
@@ -135,15 +141,17 @@ class Event:
         self.comport_text = b""
         self.linemode_what = 0
         self.linemode_mode = 0
+        self.linemode_forward = False
         self.linemode_function = 0
         self.linemode_flags = 0
         self.linemode_value = 0
         self.lflow_mode = 0
-        self.lflow_on = False
         self.timing_mark_will = False
         self.status_verb = 0
         self.status_option = 0
         self.status_sb = b""
+        self.status_index = 0
+        self.status_count = 0
         self.sb_option = 0
         self.sb_data = b""
         self.warning_code = 0
@@ -157,13 +165,15 @@ class Option:
 
     ``on_change(t, state, local, on)`` runs on the receive path when a side turns on or off.
     ``on_sb(t, state, data)`` gets a complete block's payload (after the option byte) as a
-    memoryview of the subnegotiation buffer, which it may rewrite in place."""
+    memoryview of the subnegotiation buffer, which it may rewrite in place. ``state_needed``
+    holds the POLICY_* sides that need a state: use() refuses None for them."""
 
-    def __init__(self, code, min_sb=1, on_change=None, on_sb=None):
+    def __init__(self, code, min_sb=1, on_change=None, on_sb=None, state_needed=0):
         self.code = code
         self.min_sb = min_sb
         self.on_change = on_change
         self.on_sb = on_sb
+        self.state_needed = state_needed
 
 
 class _Slot:
@@ -229,7 +239,8 @@ class Telnet:
         one_shot_ok = option is not None and \
             ((policy & POLICY_ONE_SHOT) != 0) == (option.code == op.OPT_TM)
         if one_shot_ok and not self.ended and len(self._slots) < self._max_options \
-                and self._find(option.code) is None and option.min_sb <= len(self._sb):
+                and self._find(option.code) is None and option.min_sb <= len(self._sb) \
+                and (state is not None or (policy & option.state_needed) == 0):
             self._slots.append(_Slot(option, state, policy))
             rc = OK
         return rc
@@ -385,11 +396,11 @@ class Telnet:
 
     def request_local(self, opt, on):
         """Ask for our side of a registered option on or off (RFC 1143)."""
-        return self._request(opt, True, on)
+        return self._request(opt, True, on, False)
 
     def request_remote(self, opt, on):
         """Ask for the peer's side of a registered option on or off (RFC 1143)."""
-        return self._request(opt, False, on)
+        return self._request(opt, False, on, False)
 
     def local_enabled(self, opt):
         slot = self._find(opt)
@@ -454,10 +465,25 @@ class Telnet:
         self._ec_byte = ec
         self._el_byte = el
 
+    def _send_sb(self, opt, cmd, body, decoder):
+        """Send IAC SB opt cmd body IAC SE, IAC doubled, as one flushed message."""
+        msg = bytearray((op.CMD_IAC, op.CMD_SB))
+        _put_escaped(msg, bytes((opt, cmd)))
+        _put_escaped(msg, body)
+        msg.append(op.CMD_IAC)
+        msg.append(op.CMD_SE)
+        return self._send_message(msg, decoder)
+
+    def _text_event(self, type, text):
+        ev = Event(type)
+        ev.text = bytes(text)
+        self._emit(ev)
+
     def _offer(self, pairs):
-        """Send several requests (verb, option, ...) as one message and mark each pending."""
+        """Send several requests (verb, option, ...; at most OFFER_MAX) as one message and
+        mark each pending."""
         rc = ERR
-        valid = 0 < len(pairs) <= 16 and len(pairs) % 2 == 0 and not self.ended
+        valid = 0 < len(pairs) <= 2 * OFFER_MAX and len(pairs) % 2 == 0 and not self.ended
         msg = bytearray()
         i = 0
         while valid and i < len(pairs):
@@ -726,7 +752,9 @@ class Telnet:
     def _reply(self, verb, opt):
         self._send_message(bytes((op.CMD_IAC, verb, opt)), True)
 
-    def _request(self, opt, local, on):
+    def _request(self, opt, local, on, decoder):
+        """A request; from an option's code on the receive path (decoder), a failed send
+        ends the connection."""
         rc = ERR
         slot = self._find(opt)
         if slot is not None and not self.ended and opt != op.OPT_TM and \
@@ -754,7 +782,7 @@ class Telnet:
                     nxt = Q_WANTNO
             rc = OK
             if verb != 0:
-                rc = self._send_message(bytes((op.CMD_IAC, verb, opt)), False)
+                rc = self._send_message(bytes((op.CMD_IAC, verb, opt)), decoder)
             if rc == OK:
                 self._q_set(slot, local, nxt)
         return rc

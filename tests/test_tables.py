@@ -89,6 +89,24 @@ def test_core_enums_match():
         assert getattr(core, name) == value, name
 
 
+def test_event_fields_match():
+    """Python's Event has C's otelnet_event_t members as <member>_<field>; a pointer and
+    length (otelnet_bytes_t) are one bytes field."""
+    text = read("otelnet_core.h")
+    body = re.search(r"typedef struct \{\s*otelnet_event_type_t type;(.*?)\} otelnet_event_t;",
+                     text, re.S).group(1)
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    names = ["type"]
+    for m in re.finditer(r"struct \{([^{}]*)\}\s*(\w+);|(\w+)\s+(\w+);", body):
+        if m.group(1) is not None:
+            for field in re.finditer(r"\w+\s+(\w+);", m.group(1)):
+                names.append(m.group(2) + "_" + field.group(1))
+        else:
+            names.append(m.group(4))
+    assert sorted(names) == sorted(vars(core.Event(0))), sorted(
+        set(names) ^ set(vars(core.Event(0))))
+
+
 def test_stubs_match_modules():
     """Each .pyi names exactly the module's public names (PEP 561 stubs)."""
     pkg = os.path.join(ROOT, "python", "otelnet")

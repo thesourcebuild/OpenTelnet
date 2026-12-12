@@ -290,7 +290,7 @@
         {"in": "FF FA 05 00 FB 01 FD F0 F0 FA 1F 01 F0 F0 02 F0 FF F0", "events": "WARN SB_NOT_ON 5"},
         {"in": "FF FB 05", "out": "FF FD 05", "events": "OPTION 5 remote on"},
         {"in": "FF FA 05 00 FB 01 FD F0 F0 FA 1F 01 F0 F0 02 F0 FF F0",
-         "events": "STATUS WILL 1; STATUS DO 240; STATUS SB 31 01 F0 02"},
+         "events": "STATUS 0/3 WILL 1; STATUS 1/3 DO 240; STATUS 2/3 SB 31 01 F0 02"},
         {"in": "FF FA 05 00 FB FF F0", "events": "WARN SB_MALFORMED 5"}
       ]
     },

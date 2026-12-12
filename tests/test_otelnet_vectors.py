@@ -14,17 +14,38 @@ from harness import Case  # noqa: E402
 from otelnet import core  # noqa: E402
 from otelnet import opcodes as op  # noqa: E402
 from otelnet import opt_binary, opt_echo, opt_eor, opt_naws, opt_sga, opt_status, opt_tm  # noqa: E402
+from otelnet import opt_charset, opt_comport, opt_environ, opt_lflow, opt_linemode  # noqa: E402
+from otelnet import opt_tspeed, opt_ttype, opt_xdisploc  # noqa: E402
 
 POLICIES = {"local": 1, "remote": 2, "both": 3, "one_shot": 4}
 OPTIONS = {
     "binary": opt_binary.option, "echo": opt_echo.option, "sga": opt_sga.option,
-    "status": opt_status.option, "tm": opt_tm.option, "eor": opt_eor.option,
-    "naws": opt_naws.option,
+    "status": opt_status.option, "tm": opt_tm.option, "ttype": opt_ttype.option,
+    "eor": opt_eor.option, "naws": opt_naws.option, "tspeed": opt_tspeed.option,
+    "lflow": opt_lflow.option, "linemode": opt_linemode.option,
+    "xdisploc": opt_xdisploc.option, "environ": opt_environ.old_option,
+    "new_environ": opt_environ.new_option, "charset": opt_charset.option,
+    "comport": opt_comport.option,
 }
+ENV_KINDS = {"VAR": op.ENV_VAR, "USERVAR": op.ENV_USERVAR}
 
 
 def hex_bytes(text):
     return bytes(int(tok, 16) for tok in text.split()) if text else b""
+
+
+def latin1(text):
+    return bytes(ord(ch) for ch in text)
+
+
+def env_vars(entries):
+    """Vars from [kind, name, value or null], or [kind, name] for a request."""
+    out = []
+    for e in entries:
+        value = e[2] if len(e) > 2 else ""
+        out.append(opt_environ.Var(ENV_KINDS[e[0]], latin1(e[1]), latin1(value or ""),
+                                   len(e) > 2 and e[2] is None))
+    return out
 
 
 def load_cases():
@@ -37,8 +58,39 @@ def load_cases():
     return cases
 
 
+def state_for(case, name):
+    state = None
+    linemode = case.get("linemode", {})
+    if name == "naws":
+        state = opt_naws.State()
+    elif name == "ttype":
+        state = opt_ttype.State([latin1(n) for n in case.get("ttype", [])])
+    elif name == "tspeed":
+        speed = case.get("tspeed", [0, 0])
+        state = opt_tspeed.State(speed[0], speed[1])
+    elif name == "xdisploc":
+        state = opt_xdisploc.State(latin1(case["xdisploc"]) if "xdisploc" in case else b"")
+    elif name in ("new_environ", "environ"):
+        state = opt_environ.State(env_vars(case.get("environ", [])))
+    elif name == "charset":
+        state = opt_charset.State([latin1(n) for n in case.get("charset", [])])
+    elif name == "lflow" and "lflow" in case:
+        state = opt_lflow.State(case["lflow"])
+    elif name == "linemode":
+        slc = None
+        if "slc" in linemode:
+            slc = [(0, 0)] * op.SLC_COUNT
+            for f, flags, value in linemode["slc"]:
+                slc[f - 1] = (flags, value)
+        state = opt_linemode.State(linemode.get("mode", 0), slc)
+    elif name == "comport":
+        state = opt_comport.State()
+    return state
+
+
 def setup(case):
-    c = Case(case.get("chunk", 0), case.get("flush", False), case["setup"])
+    c = Case(case.get("chunk", 0), case.get("flush", False), case["setup"],
+             case.get("sb_size", 0))
     for use in case.get("use", []):
         option = use["option"]
         state = None
@@ -46,9 +98,8 @@ def setup(case):
             opt = core.Option(option, 1)
         else:
             opt = OPTIONS[option]
-            if option == "naws":
-                state = opt_naws.State()
-        assert c.t.use(opt, state, POLICIES[use["policy"]]) == core.OK
+            state = state_for(case, option)
+        assert c.t.use(opt, state, POLICIES[use["policy"]]) == core.OK, "use " + str(option)
     if case.get("give_up", 0) > 0:
         c.t.set_sb_give_up(case["give_up"])
     if "ayt" in case:
@@ -60,29 +111,93 @@ def setup(case):
 
 def call(c, step):
     name = step["call"]
-    args = step.get("args", [])
+    a = step.get("args", []) + [0, 0, 0, 0]
     data = hex_bytes(step.get("bytes", ""))
     t = c.t
     if name == "request_local":
-        rc = t.request_local(args[0], args[1] != 0)
+        rc = t.request_local(a[0], a[1] != 0)
     elif name == "request_remote":
-        rc = t.request_remote(args[0], args[1] != 0)
+        rc = t.request_remote(a[0], a[1] != 0)
+    elif name == "local_enabled":
+        rc = 1 if t.local_enabled(a[0]) else 0
+    elif name == "remote_enabled":
+        rc = 1 if t.remote_enabled(a[0]) else 0
     elif name == "send_command":
-        rc = t.send_command(args[0])
+        rc = t.send_command(a[0])
     elif name == "send_timing_mark":
         rc = t.send_timing_mark()
     elif name == "send_sb":
-        rc = t.send_sb(args[0], data)
+        rc = t.send_sb(a[0], data)
     elif name == "write":
         rc = t.write(data)
     elif name == "flush":
         rc = t.flush()
+    elif name == "server_negotiate":
+        rc = c.srv.negotiate()
     elif name == "end_record":
         rc = c.srv.end_record()
     elif name == "status_request":
         rc = opt_status.request(t)
     elif name == "naws_set_window":
-        rc = opt_naws.set_window(t, args[0], args[1])
+        rc = opt_naws.set_window(t, a[0], a[1])
+    elif name == "ttype_request":
+        rc = opt_ttype.request(t)
+    elif name == "tspeed_request":
+        rc = opt_tspeed.request(t)
+    elif name == "xdisploc_request":
+        rc = opt_xdisploc.request(t)
+    elif name == "environ_request":
+        rc = opt_environ.request(t, a[0], env_vars(step.get("vars", [])))
+    elif name == "environ_info":
+        rc = opt_environ.info(t, a[0], env_vars(step.get("vars", []))[0])
+    elif name == "charset_request":
+        rc = opt_charset.request(t)
+    elif name == "lflow_send":
+        rc = opt_lflow.send(t, a[0])
+    elif name == "lflow_set_restart":
+        rc = opt_lflow.set_restart(t, a[0])
+    elif name == "comport_send":
+        rc = opt_comport.send(t, a[0], a[1] & 0xFFFFFFFF)
+    elif name == "comport_confirm":
+        rc = opt_comport.confirm(t, a[0], a[1] & 0xFFFFFFFF)
+    elif name == "comport_notify":
+        rc = opt_comport.notify(t, a[0], a[1])
+    elif name == "comport_flow":
+        rc = opt_comport.flow(t, a[0] != 0)
+    elif name == "comport_signature":
+        rc = opt_comport.signature(t, data)
+    elif name == "linemode_set_mode":
+        rc = opt_linemode.set_mode(t, a[0])
+    elif name == "linemode_mode":
+        rc = opt_linemode.mode(t)
+    elif name == "linemode_set_slc":
+        rc = opt_linemode.set_slc(t, a[0], a[1], a[2])
+    elif name == "linemode_get_slc":
+        entry = opt_linemode.get_slc(t, a[0])
+        rc = core.ERR if entry is None else (entry[0] << 8) | entry[1]
+    elif name == "linemode_import":
+        rc = opt_linemode.import_slc(t, a[0] != 0)
+    elif name == "linemode_forwardmask":
+        rc = opt_linemode.forwardmask(t, data)
+    elif name == "linemode_forwards":
+        rc = 1 if opt_linemode.forwards(t, a[0]) else 0
+    elif name == "linemode_trap":
+        cmd, flags = opt_linemode.trap(t, a[0])
+        rc = (cmd << 8) | flags if cmd != 0 else 0
+    elif name == "client_negotiate":
+        rc = c.cli.negotiate()
+    elif name == "client_send_line":
+        rc = c.cli.send_line(data)
+    elif name == "client_send_key":
+        rc = c.cli.send_key(a[0])
+    elif name == "client_send_command":
+        rc = c.cli.send_command(a[0])
+    elif name == "client_set_window":
+        rc = c.cli.set_window(a[0], a[1])
+    elif name == "client_local_echo":
+        rc = 1 if c.cli.local_echo() else 0
+    elif name == "client_line_mode":
+        rc = 1 if c.cli.line_mode() else 0
     else:
         raise AssertionError("unknown call " + name)
     return rc

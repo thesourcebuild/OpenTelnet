@@ -1,0 +1,85 @@
+{
+  "about": "Byte-level cases of COM-PORT-OPTION (RFC 2217): the access server and the client, and the BINARY it asks for. The format is core.json's.",
+  "cases": [
+    {
+      "name": "comport_access_server",
+      "rfc": "RFC 2217 sections 1 to 5",
+      "setup": "bare",
+      "use": [{"option": "binary", "policy": "both"}, {"option": "comport", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 2C", "out": "FF FD 2C FF FB 00 FF FD 00", "events": "OPTION 44 remote on"},
+        {"in": "FF FD 00 FF FB 00", "events": "OPTION 0 local on; OPTION 0 remote on"},
+        {"in": "FF FA 2C 01 00 00 25 80 FF F0", "events": "COMPORT 1 9600"},
+        {"call": "comport_confirm", "args": [1, 9600], "rc": 0, "out": "FF FA 2C 65 00 00 25 80 FF F0"},
+        {"in": "FF FA 2C 01 00 00 00 00 FF F0", "events": "COMPORT 1 0 query"},
+        {"in": "FF FA 2C 01 FF FF FF FF FF FF FF FF FF F0", "events": "COMPORT 1 4294967295"},
+        {"in": "FF FA 2C 01 00 25 80 FF F0", "events": "WARN SB_MALFORMED 44"},
+        {"in": "FF FA 2C 02 08 FF F0 FF FA 2C 02 00 FF F0", "events": "COMPORT 2 8; COMPORT 2 0 query"},
+        {"in": "FF FA 2C 02 04 FF F0 FF FA 2C 02 09 FF F0 FF FA 2C 02 C8 FF F0", "events": "WARN SB_MALFORMED 44; COMPORT 2 0 query; WARN SB_MALFORMED 44; COMPORT 2 0 query; WARN SB_MALFORMED 44; COMPORT 2 0 query"},
+        {"in": "FF FA 2C 03 03 FF F0 FF FA 2C 03 06 FF F0", "events": "COMPORT 3 3; WARN SB_MALFORMED 44; COMPORT 3 0 query"},
+        {"in": "FF FA 2C 04 03 FF F0 FF FA 2C 04 04 FF F0", "events": "COMPORT 4 3; WARN SB_MALFORMED 44; COMPORT 4 0 query"},
+        {"in": "FF FA 2C 05 08 FF F0 FF FA 2C 05 07 FF F0 FF FA 2C 05 0D FF F0 FF FA 2C 05 13 FF F0 FF FA 2C 05 14 FF F0", "events": "COMPORT 5 8; COMPORT 5 7 query; COMPORT 5 13 query; COMPORT 5 19; WARN SB_MALFORMED 44; COMPORT 5 0 query"},
+        {"in": "FF FA 2C 0C 00 FF F0 FF FA 2C 0C 04 FF F0 FF FA 2C 0C 03 FF F0", "events": "WARN SB_MALFORMED 44; WARN SB_MALFORMED 44; COMPORT 12 3"},
+        {"in": "FF FA 2C 00 FF F0 FF FA 2C 00 70 79 73 65 72 69 61 6C FF F0", "events": "COMPORT 0 0 query; COMPORT 0 0 pyserial"},
+        {"in": "FF FA 2C 08 FF F0 FF FA 2C 09 FF F0 FF FA 2C 08 00 FF F0", "events": "COMPORT 8 0; COMPORT 9 0; WARN SB_MALFORMED 44"},
+        {"in": "FF FA 2C 0A 11 FF F0 FF FA 2C 0B 00 FF F0", "events": "COMPORT 10 17; COMPORT 11 0"},
+        {"in": "FF FA 2C 06 01 FF F0 FF FA 2C 65 00 FF F0 FF FA 2C 0D FF F0 FF FA 2C C8 FF F0 FF FA 2C FF F0", "events": "WARN SB_NOT_ON 44; WARN SB_NOT_ON 44; WARN SB_MALFORMED 44; WARN SB_MALFORMED 44; WARN SB_MALFORMED 44"},
+        {"call": "comport_notify", "args": [6, 255], "rc": 0},
+        {"call": "comport_notify", "args": [7, 48], "rc": 0, "out": "FF FA 2C 6B 30 FF F0"},
+        {"call": "comport_confirm", "args": [10, 17], "rc": 0, "out": "FF FA 2C 6E 11 FF F0"},
+        {"call": "comport_notify", "args": [6, 19], "rc": 0, "out": "FF FA 2C 6A 11 FF F0"},
+        {"call": "comport_confirm", "args": [11, 0], "rc": 0, "out": "FF FA 2C 6F 00 FF F0"},
+        {"call": "comport_notify", "args": [7, 255], "rc": 0},
+        {"call": "comport_notify", "args": [5, 1], "rc": -1},
+        {"call": "comport_confirm", "args": [8, 0], "rc": -1},
+        {"call": "comport_confirm", "args": [2, 256], "rc": -1},
+        {"call": "comport_confirm", "args": [12, 3], "rc": 0, "out": "FF FA 2C 70 03 FF F0"},
+        {"call": "comport_flow", "args": [1], "rc": 0, "out": "FF FA 2C 6C FF F0"},
+        {"call": "comport_flow", "args": [0], "rc": 0, "out": "FF FA 2C 6D FF F0"},
+        {"call": "comport_signature", "bytes": "4F 54", "rc": 0, "out": "FF FA 2C 64 4F 54 FF F0"},
+        {"call": "comport_send", "args": [1, 9600], "rc": -1},
+        {"in": "00 0D 00 FF FF 0D 0A", "data": "00 0D 00 FF 0D 0A"},
+        {"call": "write", "bytes": "00 0D FF 0D 0A", "rc": 5, "out": "00 0D FF FF 0D 0A"}
+      ]
+    },
+    {
+      "name": "comport_client",
+      "rfc": "RFC 2217 sections 1 to 5",
+      "setup": "bare",
+      "use": [{"option": "binary", "policy": "both"}, {"option": "comport", "policy": "local"}],
+      "steps": [
+        {"call": "comport_send", "args": [1, 9600], "rc": -1},
+        {"call": "comport_flow", "args": [1], "rc": -1},
+        {"in": "FF FD 2C", "out": "FF FB 2C FF FB 00 FF FD 00", "events": "OPTION 44 local on"},
+        {"call": "comport_send", "args": [1, 115200], "rc": 0, "out": "FF FA 2C 01 00 01 C2 00 FF F0"},
+        {"call": "comport_send", "args": [1, 0], "rc": 0, "out": "FF FA 2C 01 00 00 00 00 FF F0"},
+        {"call": "comport_send", "args": [2, 8], "rc": 0, "out": "FF FA 2C 02 08 FF F0"},
+        {"call": "comport_send", "args": [5, 255], "rc": 0, "out": "FF FA 2C 05 FF FF FF F0"},
+        {"call": "comport_send", "args": [3, 256], "rc": -1},
+        {"call": "comport_send", "args": [6, 1], "rc": -1},
+        {"call": "comport_send", "args": [0, 0], "rc": -1},
+        {"call": "comport_send", "args": [8, 0], "rc": -1},
+        {"in": "FF FA 2C 65 00 01 C2 00 FF F0", "events": "COMPORT 1 115200"},
+        {"in": "FF FA 2C 6B B0 FF F0 FF FA 2C 6A 01 FF F0", "events": "COMPORT 7 176; COMPORT 6 1"},
+        {"in": "FF FA 2C 64 41 FF F0 FF FA 2C 64 FF F0", "events": "COMPORT 0 0 A; COMPORT 0 0 query"},
+        {"in": "FF FA 2C 6C FF F0 FF FA 2C 6D FF F0", "events": "COMPORT 8 0; COMPORT 9 0"},
+        {"in": "FF FA 2C 01 00 00 00 00 FF F0", "events": "WARN SB_NOT_ON 44"},
+        {"in": "FF FA 2C 66 FF F0 FF FA 2C 6C 01 FF F0", "events": "WARN SB_MALFORMED 44; WARN SB_MALFORMED 44"},
+        {"call": "comport_flow", "args": [1], "rc": 0, "out": "FF FA 2C 08 FF F0"},
+        {"call": "comport_signature", "rc": 0, "out": "FF FA 2C 00 FF F0"},
+        {"call": "comport_confirm", "args": [1, 1], "rc": -1},
+        {"call": "comport_notify", "args": [6, 1], "rc": -1}
+      ]
+    },
+    {
+      "name": "comport_without_binary",
+      "rfc": "RFC 2217, RFC 856",
+      "setup": "bare",
+      "use": [{"option": "comport", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 2C", "out": "FF FB 2C", "events": "OPTION 44 local on"},
+        {"in": "00 0D 00 41", "data": "0D 41"}
+      ]
+    }
+  ]
+}

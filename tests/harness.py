@@ -13,6 +13,7 @@ if _HERE + "/../python" not in sys.path:
 from otelnet import core  # noqa: E402
 from otelnet import opcodes as op  # noqa: E402
 from otelnet import opt_binary  # noqa: E402
+from otelnet import client as client_mod  # noqa: E402
 from otelnet import server as server_mod  # noqa: E402
 
 HERE = _HERE
@@ -62,6 +63,20 @@ def hexbytes(data):
     return "".join(" %02X" % b for b in data)
 
 
+def show(data):
+    """Text as it is, but a space, '\\', ';', '=' and bytes outside 0x21..0x7E as \\xNN."""
+    out = ""
+    for b in data:
+        if 0x20 < b < 0x7F and b not in (0x5C, 0x3B, 0x3D):
+            out += chr(b)
+        else:
+            out += "\\x%02X" % b
+    return out
+
+
+_TEXT_EVENTS = {core.EV_TTYPE: "TTYPE", core.EV_XDISPLOC: "XDISPLOC", core.EV_CHARSET: "CHARSET"}
+
+
 def describe(ev):
     """One event as text, as tests/harness.c writes it."""
     t = ev.type
@@ -79,8 +94,39 @@ def describe(ev):
     elif t == core.EV_TIMING_MARK:
         text = "TM " + ("will" if ev.timing_mark_will else "wont")
     elif t == core.EV_STATUS:
-        text = "STATUS %s %d%s" % (op.command_name(ev.status_verb), ev.status_option,
-                                   hexbytes(ev.status_sb))
+        if ev.status_count == 0:
+            text = "STATUS 0/0"
+        else:
+            text = "STATUS %d/%d %s %d%s" % (ev.status_index, ev.status_count,
+                                             op.command_name(ev.status_verb), ev.status_option,
+                                             hexbytes(ev.status_sb))
+    elif t in _TEXT_EVENTS:
+        text = _TEXT_EVENTS[t] + " " + (show(ev.text) if len(ev.text) > 0 else "none")
+    elif t == core.EV_TSPEED:
+        text = "TSPEED %d %d" % (ev.tspeed_tx, ev.tspeed_rx)
+    elif t == core.EV_ENVIRON:
+        text = "ENV %d %s %d/%d" % (ev.env_option, "IS" if ev.env_cmd == op.SB_IS else "INFO",
+                                    ev.env_index, ev.env_count)
+        if ev.env_count > 0:
+            text += " %s %s" % ("USERVAR" if ev.env_kind == op.ENV_USERVAR else "VAR",
+                                show(ev.env_name))
+            if ev.env_has_value:
+                text += "=" + show(ev.env_value)
+    elif t == core.EV_COMPORT:
+        text = "COMPORT %d %d%s" % (ev.comport_command, ev.comport_value,
+                                    " query" if ev.comport_query else "")
+        if len(ev.comport_text) > 0:
+            text += " " + show(ev.comport_text)
+    elif t == core.EV_LINEMODE:
+        if ev.linemode_what == op.LM_MODE:
+            text = "LINEMODE MODE %d" % ev.linemode_mode
+        elif ev.linemode_what == op.LM_SLC:
+            text = "LINEMODE SLC %d %d %d" % (ev.linemode_function, ev.linemode_flags,
+                                              ev.linemode_value)
+        else:
+            text = "LINEMODE FORWARDMASK " + ("on" if ev.linemode_forward else "off")
+    elif t == core.EV_LFLOW:
+        text = "LFLOW %d" % ev.lflow_mode
     elif t == core.EV_SB:
         text = "SB %d%s" % (ev.sb_option, hexbytes(ev.sb_data))
     elif t == core.EV_WARNING:
@@ -89,22 +135,26 @@ def describe(ev):
 
 
 class Case:
-    """A connection under test (kind "server", "server_quiet" or "bare"), its fake peer and
-    the events recorded."""
+    """A connection under test (kind "server", "server_quiet", "bare" or "client"), its fake
+    peer and the events recorded."""
 
-    def __init__(self, chunk=0, flush=False, kind="server"):
+    def __init__(self, chunk=0, flush=False, kind="server", sb_size=0, slots=SLOTS):
         self.fake = Fake(chunk)
         self.events = []
         self.mode = "record"
         self.inner = []
         self.calls = 0
         fl = self.fake.flush if flush else None
+        sb = sb_size if sb_size > 0 else SB_SIZE
+        self.srv = None
+        self.cli = None
         if kind == "bare":
-            self.srv = None
-            self.t = core.Telnet(self.fake.recv, self.fake.send, fl, RX_SIZE, SB_SIZE, SLOTS)
+            self.t = core.Telnet(self.fake.recv, self.fake.send, fl, RX_SIZE, sb, slots)
+        elif kind == "client":
+            self.cli = client_mod.Client(self.fake.recv, self.fake.send, fl, RX_SIZE, sb, slots)
+            self.t = self.cli.t
         else:
-            self.srv = server_mod.Server(self.fake.recv, self.fake.send, fl, RX_SIZE, SB_SIZE,
-                                         SLOTS)
+            self.srv = server_mod.Server(self.fake.recv, self.fake.send, fl, RX_SIZE, sb, slots)
             self.t = self.srv.t
         self.t.set_handler(self.handler)
         if kind == "server":

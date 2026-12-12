@@ -38,6 +38,9 @@ extern "C" {
 #define OTELNET_Q_OPPOSITE 0x80U /**< The queue bit: the opposite was asked meanwhile. */
 /** @} */
 
+/** @brief The most requests one offer sends (the client's: eight WILLs and DO SGA). */
+#define OTELNET_I_OFFER_MAX 16U
+
 /*=======================================================================================
  * Public Types
  *=======================================================================================*/
@@ -87,9 +90,26 @@ int8_t otelnet_i_send_message(otelnet_t *t, const uint8_t *buf, size_t len, bool
 void otelnet_i_sb_none(otelnet_t *t, void *state, uint8_t *data, size_t len);
 
 /**
- * @brief Send several requests as one message (@p pairs: verb, option, ...) and mark each
- *        pending. Every named side must be off and registered with a policy allowing it.
- *        A failed send leaves every state unchanged.
+ * @brief Send IAC SB @p opt @p cmd @p body IAC SE, IAC doubled, as one flushed message.
+ * @param[in] decoder  Sent by the decoder (a failure ends the connection).
+ */
+int8_t otelnet_i_send_sb(otelnet_t *t, uint8_t opt, uint8_t cmd, const uint8_t *body, size_t len,
+                         bool decoder);
+
+/**
+ * @brief otelnet_request_local() / _remote() made by an option's code on the receive path:
+ *        a failed send ends the connection.
+ */
+int8_t otelnet_i_request(otelnet_t *t, uint8_t opt, bool local, bool on);
+
+/** @brief Raise an event whose member is @c text (TTYPE, XDISPLOC, CHARSET). */
+void otelnet_i_text_event(otelnet_t *t, otelnet_event_type_t type, const uint8_t *text,
+                          size_t len);
+
+/**
+ * @brief Send several requests as one message (@p pairs: verb, option, ...; at most
+ *        @c OTELNET_I_OFFER_MAX) and mark each pending. Every named side must be off and
+ *        registered with a policy allowing it. A failed send leaves every state unchanged.
  */
 int8_t otelnet_i_offer(otelnet_t *t, const uint8_t *pairs, size_t count);
 

@@ -11,6 +11,7 @@ ROLE_NONE: int
 ROLE_SERVER: int
 ROLE_CLIENT: int
 SB_GIVE_UP_DEFAULT: int
+OFFER_MAX: int
 
 EV_NONE: int
 EV_WINDOW: int
@@ -57,11 +58,14 @@ class Event:
     text: bytes
     tspeed_tx: int
     tspeed_rx: int
+    env_option: int
     env_cmd: int
     env_kind: int
     env_name: bytes
     env_has_value: bool
     env_value: bytes
+    env_index: int
+    env_count: int
     command: int
     option_code: int
     option_local: bool
@@ -73,15 +77,17 @@ class Event:
     comport_text: bytes
     linemode_what: int
     linemode_mode: int
+    linemode_forward: bool
     linemode_function: int
     linemode_flags: int
     linemode_value: int
     lflow_mode: int
-    lflow_on: bool
     timing_mark_will: bool
     status_verb: int
     status_option: int
     status_sb: bytes
+    status_index: int
+    status_count: int
     sb_option: int
     sb_data: bytes
     warning_code: int
@@ -96,8 +102,14 @@ class Option:
     min_sb: int
     on_change: OnChange | None
     on_sb: OnSb | None
+    state_needed: int
     def __init__(
-        self, code: int, min_sb: int = ..., on_change: OnChange | None = ..., on_sb: OnSb | None = ...
+        self,
+        code: int,
+        min_sb: int = ...,
+        on_change: OnChange | None = ...,
+        on_sb: OnSb | None = ...,
+        state_needed: int = ...,
     ) -> None: ...
 
 class _Slot:
@@ -161,7 +173,12 @@ class Telnet:
     def _status_due(self) -> bool: ...
     def _set_ayt_answer(self, answer: bytes | None) -> None: ...
     def _map_ec_el(self, ec: int, el: int) -> None: ...
-    def _offer(self, pairs: tuple[int, ...]) -> int: ...
+    def _send_sb(
+        self, opt: int, cmd: int, body: bytes | bytearray | memoryview, decoder: bool
+    ) -> int: ...
+    def _text_event(self, type: int, text: bytes | bytearray | memoryview) -> None: ...
+    def _request(self, opt: int, local: bool, on: bool, decoder: bool) -> int: ...
+    def _offer(self, pairs: tuple[int, ...] | list[int]) -> int: ...
 
 def _put_escaped(msg: bytearray, data: bytes | bytearray | memoryview) -> None: ...
 def sb_none(t: Telnet, state: object, data: memoryview) -> None: ...

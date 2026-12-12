@@ -12,7 +12,10 @@ sys.path.insert(0, _HERE)
 from harness import RX_SIZE, SB_SIZE, Case, Fake, run_tests  # noqa: E402
 from otelnet import core  # noqa: E402
 from otelnet import opcodes as op  # noqa: E402
-from otelnet import opt_binary, opt_eor  # noqa: E402
+from otelnet import client as client_mod  # noqa: E402
+from otelnet import opt_binary, opt_echo, opt_eor, opt_naws, opt_sga, opt_status, opt_tm  # noqa: E402
+from otelnet import opt_charset, opt_comport, opt_environ, opt_lflow, opt_linemode  # noqa: E402
+from otelnet import opt_tspeed, opt_ttype, opt_xdisploc  # noqa: E402
 from otelnet import server as server_mod  # noqa: E402
 
 IAC = op.CMD_IAC
@@ -174,8 +177,13 @@ def test_use_refusals():
     assert t.use(big, None, core.POLICY_LOCAL) == core.ERR
     assert t.use(own, None, core.POLICY_ONE_SHOT) == core.ERR
     assert t.use(own, None, core.POLICY_LOCAL) == core.OK
+    # Our side of TTYPE needs its names; LINEMODE needs a state for either side.
+    assert t.use(opt_ttype.option, None, core.POLICY_LOCAL) == core.ERR
+    assert t.use(opt_linemode.option, None, core.POLICY_REMOTE) == core.ERR
     assert t.use(opt_eor.option, None, core.POLICY_LOCAL) == core.OK
     assert t.use(own2, None, core.POLICY_LOCAL) == core.ERR
+    bare = Case(kind="bare")
+    assert bare.t.use(opt_ttype.option, None, core.POLICY_REMOTE) == core.OK
     fake = Fake()
     refused = 0
     for args in ((256, 64, 4), (256, 4, 8)):
@@ -183,7 +191,12 @@ def test_use_refusals():
             server_mod.Server(fake.recv, fake.send, None, args[0], args[1], args[2])
         except ValueError:
             refused += 1
-    assert refused == 2
+    for args in ((256, 64, 3), (256, 1, 8)):
+        try:
+            client_mod.Client(fake.recv, fake.send, None, args[0], args[1], args[2])
+        except ValueError:
+            refused += 1
+    assert refused == 4
 
 
 def test_init_starts_clean():
@@ -288,6 +301,144 @@ def test_random_streams():
         total_raw += n
     assert total_data <= total_raw
     assert digest == RANDOM_DIGEST, "digest 0x%08X" % digest
+
+
+# ── Every option at once: cut payloads and random input ─────────────────────
+
+ALL_SB = 128  # LINEMODE needs 92
+ALL_CODES = (0, 1, 3, 5, 24, 25, 31, 32, 33, 34, 35, 36, 39, 42, 44)
+
+
+def open_all_options(chunk, flush, server):
+    """Every option OpenTelnet has, both sides (TIMING-MARK one-shot), on a fresh connection:
+    a server (its own five keep their policies) or a bare one."""
+    c = Case(chunk=chunk, flush=flush, kind="server_quiet" if server else "bare", sb_size=ALL_SB,
+             slots=16)
+    slc = [(0, 0)] * op.SLC_COUNT
+    slc[2] = (op.SLC_VALUE | op.SLC_FLUSHOUT, 3)
+    slc[7] = (op.SLC_CANTCHANGE, 4)
+    slc[9] = (op.SLC_VALUE, 127)
+    env = [opt_environ.Var(op.ENV_VAR, b"USER", b"joe"),
+           opt_environ.Var(op.ENV_USERVAR, b"X\x01", b"\xff")]
+    both = core.POLICY_LOCAL | core.POLICY_REMOTE
+    options = (
+        (opt_binary.option, None), (opt_echo.option, None), (opt_sga.option, None),
+        (opt_status.option, None), (opt_tm.option, None),
+        (opt_ttype.option, opt_ttype.State([b"XTERM", b"VT100"])), (opt_eor.option, None),
+        (opt_naws.option, opt_naws.State()), (opt_tspeed.option, opt_tspeed.State(38400, 9600)),
+        (opt_lflow.option, opt_lflow.State(op.LFLOW_RESTART_XON)),
+        (opt_linemode.option, opt_linemode.State(op.LM_MODE_EDIT, slc)),
+        (opt_xdisploc.option, opt_xdisploc.State(b"h:0")),
+        (opt_environ.old_option, opt_environ.State(env)),
+        (opt_environ.new_option, opt_environ.State(env)),
+        (opt_charset.option, opt_charset.State([b"UTF-8", b"ISO-8859-1"])),
+        (opt_comport.option, opt_comport.State()),
+    )
+    for option, state in options:
+        # The server's own five are already registered: that use is refused.
+        c.t.use(option, state, core.POLICY_ONE_SHOT if option is opt_tm.option else both)
+    return c
+
+
+CUTS = (
+    (op.OPT_TTYPE, (0, 0x58, 0x54)),
+    (op.OPT_TTYPE, (1,)),
+    (op.OPT_TSPEED, (0,) + tuple(b"38400,9600")),
+    (op.OPT_XDISPLOC, (0,) + tuple(b"h:0")),
+    (op.OPT_LFLOW, (2,)),
+    (op.OPT_NEW_ENVIRON, (0, 0, 0x55, 2, 1, 1, 0x6A, 3, 0x53, 1)),
+    (op.OPT_NEW_ENVIRON, (1, 0, 0x55, 3)),
+    (op.OPT_ENVIRON, (0, 3, 0x41, 0, 1, 0x42, 1, 0x43, 0)),
+    (op.OPT_ENVIRON, (1, 1, 0x55)),
+    (op.OPT_CHARSET, (1,) + tuple(b"[TTABLE ]") + (1,) + tuple(b";UTF-8")),
+    (op.OPT_CHARSET, (2,) + tuple(b"UTF-8")),
+    (op.OPT_CHARSET, (4, 1)),
+    (op.OPT_LINEMODE, (1, 3)),
+    (op.OPT_LINEMODE, (3, 3, 2, 3, 0, 3, 0, 31, 2, 5, 10, 0x82, 8)),
+    (op.OPT_LINEMODE, (op.CMD_DO, 2, 0xFF, 0, 1)),
+    (op.OPT_LINEMODE, (op.CMD_WILL, 2)),
+    (op.OPT_COM_PORT, (1, 0, 0, 0x25, 0x80)),
+    (op.OPT_COM_PORT, (0, 0x61)),
+    (op.OPT_COM_PORT, (101, 0, 0, 0, 1)),
+    (op.OPT_COM_PORT, (5, 7)),
+    (op.OPT_COM_PORT, (109,)),
+    (op.OPT_STATUS, (0, op.CMD_WILL, 1, op.CMD_DO, 240, 240, op.CMD_SB, 31, 0, 240, 240, 240)),
+    (op.OPT_STATUS, (1,)),
+    (op.OPT_NAWS, (0, 80, 0, 24)),
+)
+
+
+def put_sb(option, payload):
+    out = bytearray((IAC, SB, option))
+    for b in payload:
+        out.append(b)
+        if b == IAC:
+            out.append(IAC)
+    out += bytes((IAC, SE))
+    return bytes(out)
+
+
+def all_options_on(c):
+    raw = bytearray()
+    for code in ALL_CODES:
+        raw += bytes((IAC, DO, code, IAC, WILL, code))
+    assert c.decode(raw) is not None
+
+
+def test_every_cut_payload():
+    c = open_all_options(0, False, False)
+    all_options_on(c)
+    messages = 0
+    for option, payload in CUTS:
+        for cut in range(len(payload) + 1):
+            assert c.decode(put_sb(option, payload[:cut])) == b""
+            assert not c.t.ended and not c.t.pending()
+            messages += 1
+    assert messages > 100
+
+
+def random_option_byte(rng):
+    codes = (0, 1, 3, 5, 6, 24, 25, 31, 32, 33, 34, 35, 36, 39, 42, 44)
+    r = rng.next() % 8
+    if r == 0:
+        b = IAC
+    elif r == 1:
+        b = op.CMD_EOF + (rng.next() % 20)
+    elif r in (2, 3):
+        b = codes[rng.next() % len(codes)]
+    elif r == 4:
+        b = rng.next() % 8
+    else:
+        b = rng.next() & 0xFF
+    return b
+
+
+RANDOM_ALL_DIGEST = 0x4025EB3B
+
+
+def test_random_all_options():
+    rng = XorShift32(88675123)
+    digest = 2166136261
+    for rnd in range(300):
+        n = rng.next() % 800
+        chunk = 1 + (rng.next() % (RX_SIZE + 20))
+        c = open_all_options(chunk, (rnd % 2) == 0, (rnd % 3) == 0)
+        c.send(bytes(random_option_byte(rng) for _ in range(n)))
+        rc = c.t.available()
+        while rc > 0 or (rc == 0 and c.fake.pos < len(c.fake.inp)):
+            assert c.t._sb_len <= ALL_SB and not c.t._in_handler
+            if rc > 0:
+                b = c.t.read()
+                assert b >= 0
+                digest = fnv1a(digest, (b,))
+            digest = fnv1a(digest, c.fake.out)
+            digest = fnv1a(digest, "; ".join(c.events).encode())
+            c.fake.out = bytearray()
+            c.events = []
+            rc = c.t.available()
+        assert rc >= 0
+        assert not c.t.pending()
+    assert digest == RANDOM_ALL_DIGEST, "digest 0x%08X" % digest
 
 
 if __name__ == "__main__":

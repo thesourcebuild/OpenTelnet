@@ -1,0 +1,85 @@
+{
+  "about": "Byte-level cases of the client role (its policies, offer, echo, line mode, keys and lines), and STATUS's empty IS. The format is core.json's.",
+  "cases": [
+    {
+      "name": "client_offer_and_policies",
+      "rfc": "RFC 854, RFC 857, RFC 858, RFC 1143",
+      "setup": "client",
+      "flush": true,
+      "ttype": ["XTERM"],
+      "tspeed": [38400, 38400],
+      "use": [{"option": "naws", "policy": "local"}, {"option": "ttype", "policy": "local"}, {"option": "tspeed", "policy": "local"}, {"option": "new_environ", "policy": "local"}],
+      "steps": [
+        {"call": "client_negotiate", "rc": 0, "flushes": 1, "out": "FF FB 1F FF FB 18 FF FB 20 FF FB 27 FF FD 03"},
+        {"call": "client_negotiate", "rc": 0, "flushes": 1},
+        {"call": "client_local_echo", "rc": 1},
+        {"call": "client_line_mode", "rc": 1},
+        {"in": "FF FB 01 FF FB 03 FF FD 1F FF FD 18", "out": "FF FD 01", "events": "OPTION 1 remote on; OPTION 3 remote on; OPTION 31 local on; OPTION 24 local on"},
+        {"call": "client_local_echo", "rc": 0},
+        {"call": "client_line_mode", "rc": 0},
+        {"call": "client_set_window", "args": [80, 24], "rc": 0, "out": "FF FA 1F 00 50 00 18 FF F0"},
+        {"in": "FF FD 01 FF FB 1F", "out": "FF FC 01 FF FE 1F"},
+        {"in": "FF FD 05 FF FB 05", "out": "FF FB 05 FF FD 05", "events": "OPTION 5 local on; OPTION 5 remote on"},
+        {"call": "status_request", "rc": 0, "out": "FF FA 05 01 FF F0"},
+        {"in": "FF F6 FF F7 FF F8", "events": "COMMAND AYT; COMMAND EC; COMMAND EL"},
+        {"in": "FF FD 06", "out": "FF FB 06"},
+        {"in": "FF FC 01", "out": "FF FE 01", "events": "OPTION 1 remote off"},
+        {"call": "client_local_echo", "rc": 1},
+        {"in": "FF FC 03", "out": "FF FE 03", "events": "OPTION 3 remote off"},
+        {"call": "client_line_mode", "rc": 1},
+        {"call": "client_send_line", "bytes": "6C 73", "rc": 0, "out": "6C 73 0D 0A"},
+        {"call": "client_send_line", "rc": 0, "out": "0D 0A"},
+        {"call": "client_send_command", "args": [244], "rc": 0, "out": "FF F4"},
+        {"call": "client_send_command", "args": [249], "rc": -1},
+        {"in": "FF FD 27", "events": "OPTION 39 local on"},
+        {"in": "FF FA 27 01 FF F0", "out": "FF FA 27 00 FF F0"},
+        {"in": "FF FA 20 01 FF F0", "events": "WARN SB_NOT_ON 32"},
+        {"in": "FF FD 20 FF FA 18 01 FF F0 FF FA 20 01 FF F0", "out": "FF FA 18 00 58 54 45 52 4D FF F0 FF FA 20 00 33 38 34 30 30 2C 33 38 34 30 30 FF F0", "events": "OPTION 32 local on"}
+      ]
+    },
+    {
+      "name": "client_naws_sent_when_on",
+      "rfc": "RFC 1073",
+      "setup": "client",
+      "use": [{"option": "naws", "policy": "local"}],
+      "steps": [
+        {"call": "client_set_window", "args": [100, 40], "rc": 0},
+        {"call": "client_negotiate", "rc": 0, "out": "FF FB 1F FF FD 03"},
+        {"in": "FF FD 1F", "out": "FF FA 1F 00 64 00 28 FF F0", "events": "OPTION 31 local on"},
+        {"call": "client_set_window", "args": [255, 255], "rc": 0, "out": "FF FA 1F 00 FF FF 00 FF FF FF F0"}
+      ]
+    },
+    {
+      "name": "client_answers_the_server_first",
+      "rfc": "RFC 1143",
+      "setup": "client",
+      "use": [{"option": "naws", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 1F FF FB 03", "out": "FF FB 1F FF FD 03", "events": "OPTION 31 local on; OPTION 3 remote on"},
+        {"call": "client_negotiate", "rc": 0}
+      ]
+    },
+    {
+      "name": "client_keys_in_binary",
+      "rfc": "RFC 854 page 11, RFC 856",
+      "setup": "client",
+      "use": [{"option": "binary", "policy": "both"}],
+      "steps": [
+        {"call": "client_send_key", "args": [13], "rc": 0, "out": "0D 00"},
+        {"in": "FF FD 00", "out": "FF FB 00", "events": "OPTION 0 local on"},
+        {"call": "client_send_key", "args": [13], "rc": 0, "out": "0D"},
+        {"call": "client_send_key", "args": [255], "rc": 0, "out": "FF FF"}
+      ]
+    },
+    {
+      "name": "status_empty_is",
+      "rfc": "RFC 859",
+      "setup": "bare",
+      "use": [{"option": "status", "policy": "both"}],
+      "steps": [
+        {"in": "FF FB 05", "out": "FF FD 05", "events": "OPTION 5 remote on"},
+        {"in": "FF FA 05 00 FF F0", "events": "STATUS 0/0"}
+      ]
+    }
+  ]
+}

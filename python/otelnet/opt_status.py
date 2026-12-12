@@ -4,7 +4,8 @@ The STATUS option (RFC 859). The twin of src/otelnet_opt_status.c.
 - Our side on: a SEND is answered with IS (WILL x for each option on on our side, DO x for
   each on on the peer's; SE as an option code doubled); one IS per decoding call.
 - The peer's side on: request() sends SEND; every IS received gives one EV_STATUS per entry,
-  after the whole block has been checked; an SB entry's doubled SEs are undone.
+  numbered by status_index and status_count, after the whole block has been checked; an
+  empty IS gives one event with status_count 0. An SB entry's doubled SEs are undone.
 """
 
 from otelnet import core
@@ -46,12 +47,18 @@ def _code(data, i):
 
 
 def _valid(data):
+    """Check a whole IS (after the IS byte): (ok, the number of entries)."""
     ok = True
     i = 0
+    count = 0
     while ok and i < len(data):
         verb = data[i]
         i += 1
-        if verb in (op.CMD_WILL, op.CMD_DO):
+        ok = count < 0xFFFF
+        count += 1
+        if not ok:
+            pass
+        elif verb in (op.CMD_WILL, op.CMD_DO):
             ok, _, i = _code(data, i)
         elif verb == op.CMD_SB:
             found = False
@@ -67,16 +74,22 @@ def _valid(data):
             ok = ok and found
         else:
             ok = False
-    return ok
+    return ok, count
 
 
-def _entries(t, data):
+def _entries(t, data, count):
     i = 0
+    index = 0
+    if count == 0:
+        t._emit(core.Event(core.EV_STATUS))
     while i < len(data) and not t.ended:
         verb = data[i]
         i += 1
         ev = core.Event(core.EV_STATUS)
         ev.status_verb = verb
+        ev.status_index = index
+        ev.status_count = count
+        index += 1
         _, ev.status_option, i = _code(data, i)
         if verb == op.CMD_SB:
             params = bytearray()
@@ -102,12 +115,13 @@ def _on_sb(t, state, data):
         elif t._status_due():
             _send_is(t)
     elif len(data) >= 1 and data[0] == op.SB_IS:
+        ok, count = _valid(data[1:])
         if not t.remote_enabled(op.OPT_STATUS):
             t._warn(core.WARN_SB_NOT_ON, op.OPT_STATUS)
-        elif not _valid(data[1:]):
+        elif not ok:
             t._warn(core.WARN_SB_MALFORMED, op.OPT_STATUS)
         else:
-            _entries(t, data[1:])
+            _entries(t, data[1:], count)
     else:
         t._warn(core.WARN_SB_MALFORMED, op.OPT_STATUS)
 

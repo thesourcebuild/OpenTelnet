@@ -30,7 +30,7 @@ static int8_t otelnet_naws_send(otelnet_t *t, const otelnet_naws_t *naws, bool d
 
 /* min_sb: the option byte and the 4 size bytes. */
 const otelnet_option_t otelnet_opt_naws = {OTELNET_OPT_NAWS, 5U, otelnet_naws_on_change,
-                                           otelnet_naws_on_sb};
+                                           otelnet_naws_on_sb, OTELNET_POLICY_LOCAL};
 
 /*=======================================================================================
  * Public Functions

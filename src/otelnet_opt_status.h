@@ -9,7 +9,8 @@
  *   Repeated SENDs in one decoding call get one IS.
  * - **The peer's side on**: @c otelnet_status_request() sends SEND. Every IS received while
  *   the peer's STATUS is on (RFC 859 lets its sender send it unasked) gives one
- *   @c OTELNET_EV_STATUS per entry, after the whole block has been checked; an SB entry's
+ *   @c OTELNET_EV_STATUS per entry, numbered by @c index and @c count, after the whole
+ *   block has been checked; an empty IS gives one event with @c count 0. An SB entry's
  *   doubled SEs are undone in place.
  *
  * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah

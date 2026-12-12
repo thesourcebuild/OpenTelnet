@@ -20,9 +20,11 @@ and passes the same tests.
 
 ## Status
 
-Version 0.1.0, in development. Done: the codes (every IANA option), the core, the server
-role, and BINARY, ECHO, SGA, STATUS, TIMING-MARK, EOR and NAWS, in C and Python. Next: the
-remaining options and the client role, the ports, the examples.
+Version 0.1.0, in development. Done, in C and Python: the codes (every IANA option), the
+core, the server and client roles, and the options BINARY, ECHO, SGA, STATUS, TIMING-MARK,
+TTYPE, EOR, NAWS, TSPEED, LFLOW, LINEMODE, XDISPLOC, NEW-ENVIRON, the old ENVIRON (with
+RFC 1571's rules for peers that swap VAR and VALUE), CHARSET and COM-PORT. Next: the ports,
+the examples.
 
 ## Build and test
 
@@ -42,7 +44,7 @@ python -m pytest tests                  # all Python tests, with the C/Python ta
 
 | Path | Contents |
 | --- | --- |
-| `src/` | The C library: `otelnet_opcodes`, `otelnet_core`, `otelnet_opt_*`, `otelnet_server` (`otelnet.h` includes them all) |
+| `src/` | The C library: `otelnet_opcodes`, `otelnet_core`, `otelnet_opt_*`, `otelnet_server`, `otelnet_client` (`otelnet.h` includes them all) |
 | `python/otelnet/` | The Python twin, with type stubs |
 | `tests/` | C and Python tests; `tests/vectors/` holds the cases both run |
 

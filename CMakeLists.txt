@@ -33,7 +33,16 @@ set(OTELNET_SOURCES
   src/otelnet_opt_tm.c
   src/otelnet_opt_eor.c
   src/otelnet_opt_naws.c
+  src/otelnet_opt_ttype.c
+  src/otelnet_opt_tspeed.c
+  src/otelnet_opt_xdisploc.c
+  src/otelnet_opt_lflow.c
+  src/otelnet_opt_environ.c
+  src/otelnet_opt_charset.c
+  src/otelnet_opt_linemode.c
+  src/otelnet_opt_comport.c
   src/otelnet_server.c
+  src/otelnet_client.c
 )
 
 add_library(otelnet STATIC ${OTELNET_SOURCES})

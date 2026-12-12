@@ -20,7 +20,16 @@
 #include "otelnet_opt_tm.h"
 #include "otelnet_opt_eor.h"
 #include "otelnet_opt_naws.h"
+#include "otelnet_opt_ttype.h"
+#include "otelnet_opt_tspeed.h"
+#include "otelnet_opt_xdisploc.h"
+#include "otelnet_opt_lflow.h"
+#include "otelnet_opt_environ.h"
+#include "otelnet_opt_charset.h"
+#include "otelnet_opt_linemode.h"
+#include "otelnet_opt_comport.h"
 #include "otelnet_server.h"
+#include "otelnet_client.h"
 
 #endif /* OTELNET_H */
 

@@ -15,16 +15,19 @@ const char *h_cur_test = "?";
 
 h_fake_t h_fake;
 otelnet_server_t h_srv;
+otelnet_client_t h_cli;
 otelnet_t *h_t;
 otelnet_mem_t h_mem;
 char h_events[H_BUF_SIZE];
 h_mode_t h_mode;
 int32_t h_inner_rc[3];
 int h_handler_calls;
+size_t h_sb_size = H_SB_SIZE;
+size_t h_slot_count = H_SLOTS;
 
 static uint8_t s_rx[H_RX_SIZE];
-static uint8_t s_sb[H_SB_SIZE];
-static otelnet_slot_t s_slots[H_SLOTS];
+static uint8_t s_sb[H_SB_MAX];
+static otelnet_slot_t s_slots[H_SLOTS_MAX];
 static otelnet_t s_bare;
 
 /** The server's offer: WILL ECHO, WILL SGA, DO NAWS. */
@@ -102,9 +105,9 @@ void h_reset(size_t chunk) {
   h_mem.rx = s_rx;
   h_mem.rx_size = H_RX_SIZE;
   h_mem.sb = s_sb;
-  h_mem.sb_size = H_SB_SIZE;
+  h_mem.sb_size = (h_sb_size <= H_SB_MAX) ? h_sb_size : H_SB_MAX;
   h_mem.slots = s_slots;
-  h_mem.slot_count = H_SLOTS;
+  h_mem.slot_count = (h_slot_count <= H_SLOTS_MAX) ? h_slot_count : H_SLOTS_MAX;
 }
 
 otelnet_io_t h_io(bool flush) {
@@ -139,6 +142,16 @@ void h_open_bare(size_t chunk, bool flush) {
   io = h_io(flush);
   ASSERT_EQ(otelnet_init(&s_bare, &io, &h_mem), OTELNET_OK);
   h_t = &s_bare;
+  otelnet_set_handler(h_t, h_handler, NULL);
+}
+
+void h_open_client(size_t chunk, bool flush) {
+  otelnet_io_t io;
+
+  h_reset(chunk);
+  io = h_io(flush);
+  ASSERT_EQ(otelnet_client_init(&h_cli, &io, &h_mem), OTELNET_OK);
+  h_t = &h_cli.t;
   otelnet_set_handler(h_t, h_handler, NULL);
 }
 
@@ -224,6 +237,26 @@ static int append_hex(char *line, size_t size, int n, const otelnet_bytes_t *b) 
   return n;
 }
 
+/** Text as it is, but a space, '\\', ';', '=' and bytes outside 0x21..0x7E as \xNN. */
+static int append_text(char *line, size_t size, int n, const otelnet_bytes_t *b) {
+  for (size_t i = 0; i < b->len && n > 0 && (size_t)n < size - 5U; i++) {
+    uint8_t c = b->ptr[i];
+
+    if (c > 0x20U && c < 0x7FU && c != '\\' && c != ';' && c != '=') {
+      line[n] = (char)c;
+      n++;
+      line[n] = '\0';
+    } else {
+      n += snprintf(&line[n], size - (size_t)n, "\\x%02X", c);
+    }
+  }
+  return n;
+}
+
+static const char *lm_what(uint8_t what) {
+  return (what == OTELNET_LM_MODE) ? "MODE" : (what == OTELNET_LM_SLC) ? "SLC" : "FORWARDMASK";
+}
+
 void h_describe(const otelnet_event_t *ev) {
   char line[512];
   size_t used = strlen(h_events);
@@ -249,9 +282,65 @@ void h_describe(const otelnet_event_t *ev) {
     snprintf(line, sizeof(line), "TM %s", ev->timing_mark.will ? "will" : "wont");
     break;
   case OTELNET_EV_STATUS:
-    n = snprintf(line, sizeof(line), "STATUS %s %u", otelnet_command_name(ev->status.verb),
-                 ev->status.option);
-    (void)append_hex(line, sizeof(line), n, &ev->status.sb);
+    if (ev->status.count == 0U) {
+      snprintf(line, sizeof(line), "STATUS 0/0");
+    } else {
+      n = snprintf(line, sizeof(line), "STATUS %u/%u %s %u", ev->status.index, ev->status.count,
+                   otelnet_command_name(ev->status.verb), ev->status.option);
+      (void)append_hex(line, sizeof(line), n, &ev->status.sb);
+    }
+    break;
+  case OTELNET_EV_TTYPE:
+  case OTELNET_EV_XDISPLOC:
+  case OTELNET_EV_CHARSET:
+    n = snprintf(line, sizeof(line), "%s ",
+                 (ev->type == OTELNET_EV_TTYPE)      ? "TTYPE"
+                 : (ev->type == OTELNET_EV_XDISPLOC) ? "XDISPLOC"
+                                                     : "CHARSET");
+    if (ev->text.len == 0U) {
+      snprintf(&line[n], sizeof(line) - (size_t)n, "none");
+    } else {
+      (void)append_text(line, sizeof(line), n, &ev->text);
+    }
+    break;
+  case OTELNET_EV_TSPEED:
+    snprintf(line, sizeof(line), "TSPEED %lu %lu", (unsigned long)ev->tspeed.tx,
+             (unsigned long)ev->tspeed.rx);
+    break;
+  case OTELNET_EV_ENVIRON:
+    n = snprintf(line, sizeof(line), "ENV %u %s %u/%u", ev->env.option,
+                 (ev->env.cmd == OTELNET_SB_IS) ? "IS" : "INFO", ev->env.index, ev->env.count);
+    if (ev->env.count > 0U) {
+      n += snprintf(&line[n], sizeof(line) - (size_t)n, " %s ",
+                    (ev->env.kind == OTELNET_ENV_USERVAR) ? "USERVAR" : "VAR");
+      n = append_text(line, sizeof(line), n, &ev->env.name);
+      if (ev->env.has_value) {
+        n += snprintf(&line[n], sizeof(line) - (size_t)n, "=");
+        (void)append_text(line, sizeof(line), n, &ev->env.value);
+      }
+    }
+    break;
+  case OTELNET_EV_COMPORT:
+    n = snprintf(line, sizeof(line), "COMPORT %u %lu%s", ev->comport.command,
+                 (unsigned long)ev->comport.value, ev->comport.query ? " query" : "");
+    if (ev->comport.text.len > 0U) {
+      n += snprintf(&line[n], sizeof(line) - (size_t)n, " ");
+      (void)append_text(line, sizeof(line), n, &ev->comport.text);
+    }
+    break;
+  case OTELNET_EV_LINEMODE:
+    if (ev->linemode.what == OTELNET_LM_MODE) {
+      snprintf(line, sizeof(line), "LINEMODE MODE %u", ev->linemode.mode);
+    } else if (ev->linemode.what == OTELNET_LM_SLC) {
+      snprintf(line, sizeof(line), "LINEMODE SLC %u %u %u", ev->linemode.function,
+               ev->linemode.flags, ev->linemode.value);
+    } else {
+      snprintf(line, sizeof(line), "LINEMODE %s %s", lm_what(ev->linemode.what),
+               ev->linemode.forward ? "on" : "off");
+    }
+    break;
+  case OTELNET_EV_LFLOW:
+    snprintf(line, sizeof(line), "LFLOW %u", ev->lflow.mode);
     break;
   case OTELNET_EV_SB:
     n = snprintf(line, sizeof(line), "SB %u", ev->sb.option);

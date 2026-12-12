@@ -21,6 +21,7 @@
  *=======================================================================================*/
 
 /* It has no subnegotiation: every block is malformed. */
-const otelnet_option_t otelnet_opt_echo = {OTELNET_OPT_ECHO, 1U, NULL, otelnet_i_sb_none};
+const otelnet_option_t otelnet_opt_echo = {OTELNET_OPT_ECHO, 1U, NULL, otelnet_i_sb_none,
+                                           0U};
 
 /*################################### END OF FILE ######################################*/

@@ -26,8 +26,10 @@
 
 #define H_BUF_SIZE 4096
 #define H_RX_SIZE  256U
-#define H_SB_SIZE  64U
-#define H_SLOTS    8U
+#define H_SB_SIZE  64U  /* the subnegotiation buffer, unless h_sb_size says otherwise */
+#define H_SB_MAX   256U
+#define H_SLOTS    8U   /* option table entries, unless h_slot_count says otherwise */
+#define H_SLOTS_MAX 16U
 
 /* Assertions --------------------------------------------------------------------------*/
 
@@ -91,12 +93,15 @@ typedef enum { H_RECORD, H_READ, H_END, H_SET_HANDLER, H_USE } h_mode_t;
 
 extern h_fake_t h_fake;
 extern otelnet_server_t h_srv;
+extern otelnet_client_t h_cli;
 extern otelnet_t *h_t;
 extern otelnet_mem_t h_mem;
 extern char h_events[H_BUF_SIZE];
 extern h_mode_t h_mode;
 extern int32_t h_inner_rc[3];
 extern int h_handler_calls;
+extern size_t h_sb_size;    /* the next h_reset()'s subnegotiation buffer (H_SB_SIZE) */
+extern size_t h_slot_count; /* the next h_reset()'s option table entries (H_SLOTS) */
 
 /** Fresh fake and memory; reads return at most @p chunk bytes (0: no limit). */
 void h_reset(size_t chunk);
@@ -107,6 +112,9 @@ void h_open_server(size_t chunk, bool flush, bool negotiate);
 
 /** A bare connection (no role) on a fresh fake. */
 void h_open_bare(size_t chunk, bool flush);
+
+/** A client connection on a fresh fake (its offer is the test's to send). */
+void h_open_client(size_t chunk, bool flush);
 
 /** The recording handler, and one that counts its calls apart (+1000). */
 void h_handler(otelnet_t *t, const otelnet_event_t *ev, void *ctx);

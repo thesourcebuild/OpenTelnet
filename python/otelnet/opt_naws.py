@@ -48,7 +48,7 @@ def _on_sb(t, state, data):
 
 
 # min_sb: the option byte and the 4 size bytes.
-option = core.Option(op.OPT_NAWS, 5, _on_change, _on_sb)
+option = core.Option(op.OPT_NAWS, 5, _on_change, _on_sb, core.POLICY_LOCAL)
 
 
 def set_window(t, width, height):

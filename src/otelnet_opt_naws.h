@@ -42,7 +42,8 @@ typedef struct {
  * External Data Variables
  *=======================================================================================*/
 
-/** @brief The option, for otelnet_use() with an @c otelnet_naws_t as its state. */
+/** @brief The option, for otelnet_use() with an @c otelnet_naws_t as its state (needed for
+ *         our side, @c OTELNET_POLICY_LOCAL; the peer's side alone may pass NULL). */
 extern const otelnet_option_t otelnet_opt_naws;
 
 /*=======================================================================================

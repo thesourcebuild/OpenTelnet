@@ -134,6 +134,9 @@ typedef struct {
    *  escaping). It applies its RFC's direction rule. NULL: the application's own option
    *  (raw events). */
   void (*on_sb)(otelnet_t *t, void *state, uint8_t *data, size_t len);
+  /** The @c OTELNET_POLICY_* sides that need a state: otelnet_use() refuses NULL for them
+   *  (0 for an application's own option). */
+  uint8_t state_needed;
 } otelnet_option_t;
 
 /** @brief One option table entry (fields are internal). */
@@ -211,11 +214,14 @@ typedef struct {
     uint32_t rx; /**< Receive speed. */
   } tspeed;      /**< @c OTELNET_EV_TSPEED. */
   struct {
+    uint8_t option;        /**< @c OTELNET_OPT_NEW_ENVIRON, or the old @c OTELNET_OPT_ENVIRON. */
     uint8_t cmd;           /**< @c OTELNET_SB_IS or @c OTELNET_SB_INFO. */
     uint8_t kind;          /**< @c OTELNET_ENV_VAR or @c OTELNET_ENV_USERVAR. */
     otelnet_bytes_t name;  /**< The variable's name (ESC removed). */
     bool has_value;        /**< false: "undefined" (no VALUE); true: @c value, maybe empty. */
     otelnet_bytes_t value; /**< The value (ESC removed). */
+    uint16_t index;        /**< This variable's place in its IS or INFO (0 first). */
+    uint16_t count;        /**< Variables in it: 0 for an empty one, which gives one event. */
   } env;                   /**< @c OTELNET_EV_ENVIRON. */
   uint8_t command;         /**< @c OTELNET_EV_COMMAND: an @c OTELNET_CMD_* code. */
   struct {
@@ -232,14 +238,14 @@ typedef struct {
   } comport;              /**< @c OTELNET_EV_COMPORT. */
   struct {
     uint8_t what;     /**< @c OTELNET_LM_MODE, @c _FORWARDMASK or @c _SLC. */
-    uint8_t mode;     /**< The MODE bits. */
-    uint8_t function; /**< SLC function. */
-    uint8_t flags;    /**< SLC modifier (level and flags). */
-    uint8_t value;    /**< SLC character. */
+    uint8_t mode;     /**< MODE: the mode now in effect. */
+    bool forward;     /**< FORWARDMASK: a forward mask is in use now. */
+    uint8_t function; /**< SLC: the function. */
+    uint8_t flags;    /**< SLC: its level and flags now. */
+    uint8_t value;    /**< SLC: its character now. */
   } linemode;         /**< @c OTELNET_EV_LINEMODE. */
   struct {
-    uint8_t mode; /**< @c OTELNET_LFLOW_*. */
-    bool on;      /**< Flow control is on. */
+    uint8_t mode; /**< @c OTELNET_LFLOW_*: ON as LFLOW turns on, then each command received. */
   } lflow;        /**< @c OTELNET_EV_LFLOW. */
   struct {
     bool will; /**< WILL: "I have handled everything up to here"; false: WONT. */
@@ -248,6 +254,8 @@ typedef struct {
     uint8_t verb;       /**< @c OTELNET_CMD_WILL, @c _DO or @c _SB. */
     uint8_t option;     /**< Option code. */
     otelnet_bytes_t sb; /**< An SB entry's parameters (SE doubling undone). */
+    uint16_t index;     /**< This entry's place in its IS (0 first). */
+    uint16_t count;     /**< Entries in it: 0 for an empty IS, which gives one event. */
   } status;             /**< @c OTELNET_EV_STATUS. */
   struct {
     uint8_t option;       /**< Option code. */
@@ -319,7 +327,8 @@ int8_t otelnet_init(otelnet_t *t, const otelnet_io_t *io, const otelnet_mem_t *m
  * @param[in]     policy  @c OTELNET_POLICY_* bits.
  *
  * @return @c OTELNET_OK; @c OTELNET_ERR when the table is full, the option is already
- *         registered, or the subnegotiation buffer is smaller than its @c min_sb.
+ *         registered, the subnegotiation buffer is smaller than its @c min_sb, or
+ *         @p state is NULL for a side that needs one (@c state_needed).
  */
 int8_t otelnet_use(otelnet_t *t, const otelnet_option_t *option, void *state, uint8_t policy);
 
