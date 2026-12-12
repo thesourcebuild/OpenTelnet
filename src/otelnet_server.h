@@ -81,7 +81,8 @@ int8_t otelnet_server_negotiate(otelnet_server_t *s);
  */
 void otelnet_server_set_ayt_answer(otelnet_server_t *s, const uint8_t *answer, size_t len);
 
-/** @brief Turn EC and EL into the data bytes @p ec and @p el (OpenLibCLI: 0x08, 0x15). */
+/** @brief Turn EC and EL into the data bytes @p ec and @p el: the keys the application's
+ *         line editor takes for them (backspace 0x08 and Ctrl-U 0x15, say). */
 void otelnet_server_map_ec_el(otelnet_server_t *s, uint8_t ec, uint8_t el);
 
 /**

@@ -1,0 +1,168 @@
+/**
+ * @file main.c
+ * @brief OpenTelnet example on the Pico W / Pico 2 W: a COM-PORT bridge. An RFC 2217 access
+ *        server that drives uart1 (TX GP4, RX GP5): a client (pyserial's rfc2217://, the
+ *        example clients with -c, ...) sets its speed and format, and reads and writes the
+ *        serial line over the network. One session at a time (otelnet_pico_server_t).
+ *
+ * A setting the UART can't take (1.5 stop bits, mark or space parity, XON/XOFF, hardware flow
+ * control and RTS/DTR without their pins, which this example doesn't wire) is answered with
+ * the one it keeps; a speed is answered with the one the UART really runs at. The UART is
+ * reconfigured only when a value changes. Framing, parity, break and overrun errors are
+ * reported to the client (NOTIFY-LINESTATE, as its mask asks). Copy wifi_credentials.example.h
+ * to wifi_credentials.h and set your network; then connect to rfc2217://<address>:2217.
+ *
+ * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <stdio.h>
+
+#include "example_bridge.h"
+#include "example_pico.h"
+#include "hardware/gpio.h"
+#include "hardware/uart.h"
+#include "otelnet_pico_w.h"
+#include "pico/cyw43_arch.h"
+
+#define BRIDGE_UART    uart1
+#define BRIDGE_TX_PIN  4U
+#define BRIDGE_RX_PIN  5U
+#define BRIDGE_PORT    2217U /* RFC 2217's usual port */
+
+/* The data register's error bits, which come with each character (RP2040 / RP2350 UART). */
+#define UART_DR_FE 0x100U /* framing */
+#define UART_DR_PE 0x200U /* parity */
+#define UART_DR_BE 0x400U /* break */
+#define UART_DR_OE 0x800U /* overrun */
+
+static uint8_t s_ring[TCP_WND];
+static otelnet_pico_conn_t s_conn;
+static otelnet_pico_server_t s_server;
+static example_bridge_t s_bridge;
+
+/** @brief The settings the UART runs with now. */
+static example_port_settings_t s_applied;
+
+/** @brief Apply the client's settings to the UART; false for what it can't take. */
+static bool uart_apply(void *ctx, const example_port_settings_t *want) {
+  bool ok = (want->baud >= 300U) && (want->baud <= 921600U) && (want->datasize >= 5U) &&
+            (want->datasize <= 8U) && (want->stopsize != OTELNET_CPC_STOPSIZE_1_5) &&
+            (want->parity == OTELNET_CPC_PARITY_NONE || want->parity == OTELNET_CPC_PARITY_ODD ||
+             want->parity == OTELNET_CPC_PARITY_EVEN) &&
+            (want->flow == OTELNET_CPC_CONTROL_FLOW_NONE) && (want->dtr == s_applied.dtr) &&
+            (want->rts == s_applied.rts);
+
+  (void)ctx;
+  if (ok) {
+    example_port_settings_t now = *want;
+
+    /* The UART's divisor gives the nearest speed it can make: that is the answer. */
+    now.baud = uart_set_baudrate(BRIDGE_UART, want->baud);
+    uart_set_format(BRIDGE_UART, want->datasize, (want->stopsize == OTELNET_CPC_STOPSIZE_2) ? 2U : 1U,
+                    (want->parity == OTELNET_CPC_PARITY_ODD)    ? UART_PARITY_ODD
+                    : (want->parity == OTELNET_CPC_PARITY_EVEN) ? UART_PARITY_EVEN
+                                                                : UART_PARITY_NONE);
+    uart_set_break(BRIDGE_UART, want->brk);
+    s_applied = now;
+  }
+
+  return ok;
+}
+
+/** @brief PURGE-DATA: what the UART received is dropped (what it is sending can't be). */
+static void uart_purge(void *ctx, uint8_t which) {
+  (void)ctx;
+  if (which == 1U || which == 3U) {
+    while (uart_is_readable(BRIDGE_UART)) {
+      (void)uart_get_hw(BRIDGE_UART)->dr;
+    }
+  }
+}
+
+static void uart_write(void *ctx, const uint8_t *buf, size_t len) {
+  (void)ctx;
+  uart_write_blocking(BRIDGE_UART, buf, len);
+}
+
+/** @brief Pass what the UART received to the client, with its line errors. */
+static bool uart_pump(void) {
+  bool ok = true;
+
+  if (example_bridge_wants_serial(&s_bridge) && uart_is_readable(BRIDGE_UART)) {
+    uint8_t buf[64];
+    size_t n = 0U;
+    uint8_t errors = 0U;
+
+    while (n < sizeof(buf) && uart_is_readable(BRIDGE_UART)) {
+      uint32_t dr = uart_get_hw(BRIDGE_UART)->dr;
+
+      errors |= ((dr & UART_DR_FE) != 0U) ? OTELNET_CPC_LINESTATE_FRAMING : 0U;
+      errors |= ((dr & UART_DR_PE) != 0U) ? OTELNET_CPC_LINESTATE_PARITY : 0U;
+      errors |= ((dr & UART_DR_BE) != 0U) ? OTELNET_CPC_LINESTATE_BREAK : 0U;
+      errors |= ((dr & UART_DR_OE) != 0U) ? OTELNET_CPC_LINESTATE_OVERRUN : 0U;
+      buf[n] = (uint8_t)(dr & 0xFFU);
+      n++;
+    }
+    if (errors != 0U) {
+      example_bridge_linestate(&s_bridge, errors);
+    }
+    ok = (example_bridge_from_serial(&s_bridge, buf, n) == OTELNET_OK);
+  }
+
+  return ok;
+}
+
+int main(void) {
+  int rc = 1; /* main() returns only when the bridge could not start */
+
+  s_applied = example_comport_defaults();
+  s_applied.baud = uart_init(BRIDGE_UART, s_applied.baud);
+  gpio_set_function(BRIDGE_TX_PIN, GPIO_FUNC_UART);
+  gpio_set_function(BRIDGE_RX_PIN, GPIO_FUNC_UART);
+  if (!example_pico_wifi_join()) {
+    printf("Could not join the WiFi network\n");
+  } else {
+    otelnet_pico_init(&s_conn, s_ring, sizeof(s_ring));
+    if (otelnet_pico_server_start(&s_server, BRIDGE_PORT, &s_conn) != OTELNET_OK) {
+      printf("Could not listen on port %u\n", (unsigned)BRIDGE_PORT);
+    } else {
+      bool session = false;
+
+      printf("OpenTelnet COM-PORT bridge on port %u\n", (unsigned)BRIDGE_PORT);
+      for (;;) {
+        int32_t ev = otelnet_pico_server_poll(&s_server);
+
+        if (ev == OTELNET_PICO_CONNECTED) {
+          example_port_t port;
+          otelnet_io_t io;
+
+          printf("Client connected\n");
+          port.apply = uart_apply;
+          port.purge = uart_purge;
+          port.ctx = NULL;
+          otelnet_pico_attach(&s_conn, &s_bridge.srv.t, &io);
+          session = (example_bridge_start(&s_bridge, &io, &port, &s_applied,
+                                          "OpenTelnet Pico W bridge", uart_write, NULL,
+                                          example_pico_print, example_pico_now_ms) == OTELNET_OK);
+          if (!session) {
+            otelnet_pico_close(&s_conn);
+          }
+        } else if (ev == OTELNET_PICO_REFUSED) {
+          printf("A client was turned away: the session's client is still there\n");
+        } else {
+          /* Nothing new. */
+        }
+        if (session && (example_bridge_poll(&s_bridge) != OTELNET_OK || !uart_pump())) {
+          otelnet_pico_close(&s_conn);
+          session = false;
+          printf("Client gone\n");
+        }
+      }
+    }
+    cyw43_arch_deinit();
+  }
+
+  return rc;
+}

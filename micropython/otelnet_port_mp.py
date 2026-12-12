@@ -20,12 +20,16 @@ connection fails, which ends the session.
 Copy the ``otelnet`` package (``python/otelnet/*.py`` or their ``.mpy`` files, without
 ``port_cpython.py``) and this file to the board. One connection at a time::
 
+    # The longest one wait: the loop gets back to its other work (WiFi, timers, idle
+    # timeouts) at least this often. The application's choice.
+    LOOP_WAIT_MS = 1000
+
     listener = otelnet_port_mp.listen(2323)
-    conn = listener.accept(500)          # None: nobody came (call again)
+    conn = listener.accept(LOOP_WAIT_MS)  # None: nobody came (call again)
     srv = server.Server(conn.recv, conn.send)
     conn.attach(srv.t)
     srv.negotiate()
-    while conn.wait(1000) >= 0 and srv.t.available() >= 0:
+    while conn.wait(LOOP_WAIT_MS) >= 0 and srv.t.available() >= 0:
         listener.refuse_waiting()        # one session at a time
         ...                              # srv.t.read() while available() is 1
     conn.close()

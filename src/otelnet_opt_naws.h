@@ -4,7 +4,7 @@
  *
  * - **The peer's side** (a server): each report while the peer's NAWS is on is an
  *   @c OTELNET_EV_WINDOW event with the width and height. A payload of 4 or more bytes
- *   uses its first 4, as OpenLibCLI 0.8.0 did; a shorter one is malformed.
+ *   uses its first 4; a shorter one is malformed.
  * - **Our side** (a client): @c otelnet_naws_set_window() keeps the size, and it is sent as
  *   soon as our NAWS turns on (RFC 1073's example), then on each change.
  *

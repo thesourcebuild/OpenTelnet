@@ -18,6 +18,7 @@ else()
 endif()
 
 option(OTELNET_BUILD_TESTS "Build OpenTelnet's tests" ${OTELNET_TOP_LEVEL})
+option(OTELNET_BUILD_EXAMPLES "Build OpenTelnet's desktop examples" ${OTELNET_TOP_LEVEL})
 
 # ---------------------------------------------------------------------------------------
 #  otelnet: the protocol (no I/O). Always static: there is no DLL export macro, so it is
@@ -88,4 +89,11 @@ if(OTELNET_BUILD_TESTS)
   endforeach()
   target_sources(test_otelnet_vectors PRIVATE ${OTELNET_VECTORS_H})
   target_include_directories(test_otelnet_vectors PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+endif()
+
+# ---------------------------------------------------------------------------------------
+#  Examples (desktop; the embedded ones have their own projects under examples/)
+# ---------------------------------------------------------------------------------------
+if(OTELNET_BUILD_EXAMPLES)
+  add_subdirectory(examples/desktop)
 endif()

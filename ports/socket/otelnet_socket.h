@@ -18,6 +18,10 @@
  *
  * **One connection at a time** (a server that serves clients one after another):
  * @code
+ *   // The longest one wait: the loop gets back to its other work (timers, idle timeouts)
+ *   // at least this often. The application's choice.
+ *   #define LOOP_WAIT_MS 1000U
+ *
  *   OTELNET_MEM_STATIC(mem, 256U, 64U, OTELNET_SERVER_SLOTS);
  *   otelnet_socket_conn_t listener;
  *   otelnet_socket_conn_t conn;
@@ -25,11 +29,12 @@
  *   otelnet_io_t io;
  *
  *   (void)otelnet_socket_listen(&listener, 2323U, 4);
- *   if (otelnet_socket_accept(&listener, 500U, &conn) == 1) {
+ *   if (otelnet_socket_accept(&listener, LOOP_WAIT_MS, &conn) == 1) {
  *     otelnet_socket_attach(&conn, &srv.t, &io);
  *     (void)otelnet_server_init(&srv, &io, &mem);
  *     (void)otelnet_server_negotiate(&srv);
- *     while ((otelnet_socket_wait(&conn, 1000U) >= 0) && (otelnet_available(&srv.t) >= 0)) {
+ *     while ((otelnet_socket_wait(&conn, LOOP_WAIT_MS) >= 0) &&
+ *            (otelnet_available(&srv.t) >= 0)) {
  *       ... otelnet_read(&srv.t) while otelnet_available() is 1 ...
  *     }
  *     otelnet_socket_close(&conn);
@@ -151,6 +156,11 @@ uint16_t otelnet_socket_port(const otelnet_socket_conn_t *conn);
  * @brief Accept a client, waiting up to @p timeout_ms for one. The connection is set up
  *        (non-blocking, @c TCP_NODELAY, keepalive) and has no protocol attached yet.
  *
+ * @param[in,out] listener    The listening socket.
+ * @param[in]     timeout_ms  The longest wait for a client; 0 only checks. A loop with other
+ *                            work to do gives the longest it may be kept from it.
+ * @param[out]    conn        The client's connection.
+ *
  * @return 1 when @p conn holds a client, 0 when none came, or @c OTELNET_ERR when the accept
  *         failed (after @c OTELNET_SOCKET_ACCEPT_BACKOFF_MS, so a loop around it can't spin
  *         on an error that persists, such as running out of descriptors).
@@ -188,6 +198,9 @@ void otelnet_socket_attach(otelnet_socket_conn_t *conn, otelnet_t *t, otelnet_io
 /**
  * @brief Wait until @p conn has input, or @p timeout_ms has passed. Returns at once while its
  *        connection has input left to decode (@c otelnet_pending()).
+ *
+ * @param[in] conn        The connection (or a listening socket: a client waiting).
+ * @param[in] timeout_ms  The longest wait; 0 only checks.
  *
  * @return 1 when input is waiting (or the socket has failed or been closed by the peer: the
  *         next decoding call reports it), 0 on timeout, or @c OTELNET_ERR when the wait

@@ -13,12 +13,16 @@ ports/socket/otelnet_socket.c, with the same rules:
 
 One connection at a time::
 
+    # The longest one wait, in seconds: the loop gets back to its other work (timers, idle
+    # timeouts, Ctrl+C on Windows) at least this often. The application's choice.
+    LOOP_WAIT = 1.0
+
     listener = port_cpython.listen(2323)
-    conn = listener.accept(0.5)          # None: nobody came (call again)
+    conn = listener.accept(LOOP_WAIT)    # None: nobody came (call again)
     srv = server.Server(conn.recv, conn.send)
     conn.attach(srv.t)
     srv.negotiate()
-    while conn.wait(1.0) >= 0 and srv.t.available() >= 0:
+    while conn.wait(LOOP_WAIT) >= 0 and srv.t.available() >= 0:
         ...                              # srv.t.read() while available() is 1
     conn.close()
 

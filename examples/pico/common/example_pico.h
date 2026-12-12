@@ -1,0 +1,37 @@
+/**
+ * @file example_pico.h
+ * @brief What the Pico W examples share: starting the WiFi chip and joining the network of
+ *        wifi_credentials.h (in each example's folder, a copy of wifi_credentials.example.h),
+ *        the clock and the log.
+ *
+ * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#ifndef EXAMPLE_PICO_H
+#define EXAMPLE_PICO_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/** @brief How long example_pico_wifi_join() waits to join. */
+#define EXAMPLE_PICO_JOIN_TIMEOUT_MS 30000U
+
+/** @brief How long the examples wait for a USB serial monitor at boot. */
+#define EXAMPLE_PICO_USB_WAIT_MS 3000U
+
+/**
+ * @brief Start stdio (waiting up to EXAMPLE_PICO_USB_WAIT_MS for a USB monitor) and the WiFi
+ *        chip, and join the network; print the address.
+ * @return true once joined.
+ */
+bool example_pico_wifi_join(void);
+
+/** @brief Milliseconds since boot (example_now_fn). */
+uint32_t example_pico_now_ms(void);
+
+/** @brief Print one line on the console (example_print_fn). */
+void example_pico_print(void *ctx, const char *line);
+
+#endif /* EXAMPLE_PICO_H */

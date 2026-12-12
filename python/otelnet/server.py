@@ -51,7 +51,8 @@ class Server:
         self.t._set_ayt_answer(answer)
 
     def map_ec_el(self, ec, el):
-        """Turn EC and EL into the data bytes ec and el (OpenLibCLI: 0x08, 0x15)."""
+        """Turn EC and EL into the data bytes ec and el: the keys the application's line
+        editor takes for them (backspace 0x08 and Ctrl-U 0x15, say)."""
         self.t._map_ec_el(ec, el)
 
     def end_record(self):
