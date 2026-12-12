@@ -8,9 +8,15 @@ and the Python twin run the same cases under the same names:
   `tests/test_otelnet_vectors.py`.
 - **Procedural cases** (`tests/test_otelnet_core.c` and `.py`): failures injected, the
   handler's rules, `read_into`, registration, the names and random streams.
+- **Port cases** (`tests/test_otelnet_socket.c`, `tests/test_port_cpython.py`,
+  `tests/test_port_mp.py`): the socket, CPython and MicroPython ports over loopback, in one
+  process, with OpenTelnet's server and client roles at the two ends. The embedded ports
+  (Pico W, ESP-IDF, Arduino) are build-checked through the examples and checked on the
+  boards.
 - **Repository checks** (`tests/test_tables.py`, `tests/test_repository.py`): the C and
   Python tables agree entry by entry, the stubs match their modules, the versions agree,
-  and this file lists every case.
+  the C has no static mutable data, the build files list every source, and this file lists
+  every case.
 
 `tests/test_repository.py` fails when a case is missing here.
 
@@ -138,3 +144,23 @@ and the Python twin run the same cases under the same names:
 | `random_streams` | B8: 400 random streams, the bounds kept, and the same digest in C and Python |
 | `every_cut_payload` | B8: a message of each option cut at every length, every option on both sides (ASan) |
 | `random_all_options` | B8: 300 random streams through every option, the same digest in C and Python |
+
+## Port cases: `test_otelnet_socket`, `test_port_cpython`, `test_port_mp`
+
+The socket port (Winsock and POSIX), the CPython port and the MicroPython port (its unix
+port) run the same cases under the same names. The two `mp_` cases are MicroPython's alone:
+the other ports use TCP keepalive, and CPython's waits may allocate.
+
+| Case | Checks |
+| --- | --- |
+| `socket_data_both_ways` | B6: data both ways between the server and client roles; the negotiation over the socket |
+| `socket_peer_close_ends_the_input` | B6: what the peer sent before it closed is read, then OTELNET_ERR |
+| `socket_wait_pending_and_timeout` | B6: wait returns at once while pending(), and times out otherwise |
+| `socket_connect_timeout` | B6: the connect timeout (TEST-NET-1, RFC 5737), and a refused connect |
+| `socket_write_after_peer_closed` | B6: a write after the peer closed fails with OTELNET_ERR, with no SIGPIPE |
+| `socket_send_deadline` | B3, B6: a peer that never reads: the send gives up once the call has taken 5 s |
+| `socket_wait_any` | B6: wait_any reports the ready ones, at once for those with pending(); a listener with a client waiting; an unused slot |
+| `socket_connections_are_independent` | B6: several connections at once: each handler sees only its own events, and one ending leaves the others running |
+| `socket_refuse_waiting` | B6: a single-session server turns waiting clients away, and they see the close |
+| `mp_keepalive_probes_a_silent_peer` | B6: MicroPython's NOP keepalive: after the idle time, then every interval; input starts the idle time again |
+| `mp_wait_allocates_nothing` | B7: MicroPython's wait and accept allocate nothing after their first call (`micropython.heap_lock()`) |

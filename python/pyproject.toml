@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "otelnet"
-version = "0.1.0"
+version = "0.1.1"
 description = "OpenTelnet: the Telnet protocol (RFC 854, RFC 1143) and its options, for CPython and MicroPython"
 readme = "README.md"
 requires-python = ">=3.9"

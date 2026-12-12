@@ -23,40 +23,37 @@ option(OTELNET_BUILD_TESTS "Build OpenTelnet's tests" ${OTELNET_TOP_LEVEL})
 #  otelnet: the protocol (no I/O). Always static: there is no DLL export macro, so it is
 #  only ever linked into the program.
 # ---------------------------------------------------------------------------------------
-set(OTELNET_SOURCES
-  src/otelnet_opcodes.c
-  src/otelnet_core.c
-  src/otelnet_opt_binary.c
-  src/otelnet_opt_echo.c
-  src/otelnet_opt_sga.c
-  src/otelnet_opt_status.c
-  src/otelnet_opt_tm.c
-  src/otelnet_opt_eor.c
-  src/otelnet_opt_naws.c
-  src/otelnet_opt_ttype.c
-  src/otelnet_opt_tspeed.c
-  src/otelnet_opt_xdisploc.c
-  src/otelnet_opt_lflow.c
-  src/otelnet_opt_environ.c
-  src/otelnet_opt_charset.c
-  src/otelnet_opt_linemode.c
-  src/otelnet_opt_comport.c
-  src/otelnet_server.c
-  src/otelnet_client.c
-)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/otelnet_sources.cmake)
+list(TRANSFORM OTELNET_SOURCE_FILES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/src/
+     OUTPUT_VARIABLE OTELNET_SOURCES)
 
 add_library(otelnet STATIC ${OTELNET_SOURCES})
 target_include_directories(otelnet PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 set_target_properties(otelnet PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 
+# ---------------------------------------------------------------------------------------
+#  otelnet_socket: the socket port (POSIX sockets, Winsock), static like otelnet. It links
+#  Winsock itself, so a project that adds OpenTelnet needs nothing more.
+# ---------------------------------------------------------------------------------------
+add_library(otelnet_socket STATIC ports/socket/otelnet_socket.c)
+target_include_directories(otelnet_socket PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ports/socket)
+target_link_libraries(otelnet_socket PUBLIC otelnet)
+if(WIN32)
+  target_link_libraries(otelnet_socket PUBLIC ws2_32)
+endif()
+set_target_properties(otelnet_socket PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON
+                                                C_EXTENSIONS OFF)
+
 if(OTELNET_TOP_LEVEL)
-  if(MSVC)
-    target_compile_options(otelnet PRIVATE /W4 /WX)
-  else()
-    target_compile_options(otelnet PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion
-                                           -Wundef -Wstrict-prototypes -Wmissing-prototypes
-                                           -Werror)
-  endif()
+  foreach(lib otelnet otelnet_socket)
+    if(MSVC)
+      target_compile_options(${lib} PRIVATE /W4 /WX)
+    else()
+      target_compile_options(${lib} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+                                            -Wundef -Wstrict-prototypes -Wmissing-prototypes
+                                            -Werror)
+    endif()
+  endforeach()
 endif()
 
 # ---------------------------------------------------------------------------------------
@@ -77,9 +74,9 @@ if(OTELNET_BUILD_TESTS)
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/gen_vectors.py ${OTELNET_VECTORS}
     COMMENT "Generating otelnet_vectors.h")
 
-  foreach(test test_otelnet_core test_otelnet_vectors)
+  foreach(test test_otelnet_core test_otelnet_vectors test_otelnet_socket)
     add_executable(${test} tests/${test}.c tests/harness.c)
-    target_link_libraries(${test} PRIVATE otelnet)
+    target_link_libraries(${test} PRIVATE otelnet otelnet_socket)
     target_include_directories(${test} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     set_target_properties(${test} PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     if(MSVC)

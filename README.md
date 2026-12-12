@@ -20,11 +20,32 @@ and passes the same tests.
 
 ## Status
 
-Version 0.1.0, in development. Done, in C and Python: the codes (every IANA option), the
+Version 0.1.1, in development. Done, in C and Python: the codes (every IANA option), the
 core, the server and client roles, and the options BINARY, ECHO, SGA, STATUS, TIMING-MARK,
 TTYPE, EOR, NAWS, TSPEED, LFLOW, LINEMODE, XDISPLOC, NEW-ENVIRON, the old ENVIRON (with
-RFC 1571's rules for peers that swap VAR and VALUE), CHARSET and COM-PORT. Next: the ports,
-the examples.
+RFC 1571's rules for peers that swap VAR and VALUE), CHARSET and COM-PORT; and the ports:
+sockets (POSIX, Winsock, ESP-IDF), the Pico W, Arduino, CPython and MicroPython. Next: the
+examples.
+
+## Ports
+
+Each port gives a connection its I/O and adds what a program around it needs: listening,
+accepting, connecting, and waiting for input. Receiving never waits; a send waits for room
+but gives up once the whole call has taken 5 s, so a peer that stops reading ends its
+session. Connections have no Nagle delay and have TCP keepalive (MicroPython, which can't
+set it up, sends a Telnet NOP to a silent peer instead).
+
+| Port | Files | Waiting | One session at a time |
+| --- | --- | --- | --- |
+| Sockets: POSIX, Winsock, ESP-IDF | `ports/socket/otelnet_socket.{c,h}` (CMake `otelnet_socket`; ESP-IDF component `ports/esp_idf/otelnet`) | `otelnet_socket_wait()`, `otelnet_socket_wait_any()` | `otelnet_socket_refuse_waiting()`, or the listen backlog |
+| Pico W, Pico 2 W (lwIP raw) | `ports/pico_w/otelnet_pico_w.{c,h}` (CMake `otelnet_pico_w`) | the main loop polls | `otelnet_pico_server_t`: a waiting client takes over when the session's client answers a probe with a reset |
+| Arduino (ESP32, Pico W, UNO R4 WiFi) | `src/otelnet_arduino.{cpp,h}` | `loop()` polls | `otelnet_arduino_server_t`: a new client takes over once the session's client has gone |
+| CPython | `python/otelnet/port_cpython.py` | `Connection.wait()`, `wait_any()` | `Listener.refuse_waiting()`, or the listen backlog |
+| MicroPython | `micropython/otelnet_port_mp.py` | `Connection.wait()`, `wait_any()` | `Listener.refuse_waiting()` |
+
+Many sessions at once: one connection object and one `otelnet_mem_t` per client, and one
+loop over `wait_any()` with the listening socket in the same wait (the Pico W and Arduino
+ports: each connection taken from the application's own accept code).
 
 ## Build and test
 
@@ -35,8 +56,13 @@ ctest --test-dir build --output-on-failure
 
 python tests/test_otelnet_core.py       # the Python twin (also under MicroPython)
 python tests/test_otelnet_vectors.py
+python tests/test_port_cpython.py       # the CPython port over loopback
+micropython tests/test_port_mp.py       # the MicroPython port (unix port) over loopback
 python -m pytest tests                  # all Python tests, with the C/Python table checks
 ```
+
+The socket port's loopback test (`test_otelnet_socket`) runs with the C tests; the send
+deadline case takes 5 s.
 
 `CASES.md` lists every test case with the RFC section it checks.
 
@@ -44,8 +70,11 @@ python -m pytest tests                  # all Python tests, with the C/Python ta
 
 | Path | Contents |
 | --- | --- |
-| `src/` | The C library: `otelnet_opcodes`, `otelnet_core`, `otelnet_opt_*`, `otelnet_server`, `otelnet_client` (`otelnet.h` includes them all) |
-| `python/otelnet/` | The Python twin, with type stubs |
+| `src/` | The C library: `otelnet_opcodes`, `otelnet_core`, `otelnet_opt_*`, `otelnet_server`, `otelnet_client` (`otelnet.h` includes them all); the Arduino port |
+| `ports/` | The socket port, the ESP-IDF component, the Pico W port |
+| `cmake/` | `otelnet_sources.cmake`: the C sources, for every build that compiles them |
+| `python/otelnet/` | The Python twin and the CPython port, with type stubs |
+| `micropython/` | The MicroPython port |
 | `tests/` | C and Python tests; `tests/vectors/` holds the cases both run |
 
 ## Contributions

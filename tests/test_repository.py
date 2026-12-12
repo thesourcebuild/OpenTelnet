@@ -1,7 +1,8 @@
 """
 Repository records that must agree: the version in version, library.properties and
-python/pyproject.toml, and CASES.md listing every test case (the vectors and the procedural
-tests of both languages). CPython only.
+python/pyproject.toml; CASES.md listing every test case (the vectors, the procedural tests
+and the port tests of both languages); cmake/otelnet_sources.cmake listing every C source;
+and no static mutable data in OpenTelnet's C (the library and its ports). CPython only.
 """
 
 import json
@@ -10,6 +11,9 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+
+# A static function (definition or prototype): a type, then the name, then its parameters
+_STATIC_FUNCTION = re.compile(r"^\s*static\s+(?:inline\s+)?(?:\w+[\s*]+)+\w+\s*\(")
 
 
 def read(*parts):
@@ -34,5 +38,34 @@ def test_cases_md_lists_every_case():
     for file in sorted(os.listdir(HERE)):
         if file.startswith("test_otelnet_") and file.endswith(".c"):
             names += re.findall(r'TEST_START\("(\w+)"\)', read("tests", file))
-    missing = [n for n in names if "`%s`" % n not in cases_md]
+        elif (file.startswith("test_port_") or file == "test_otelnet_core.py") and \
+                file.endswith(".py"):
+            names += re.findall(r"(?m)^def test_(\w+)\(", read("tests", file))
+    missing = sorted(set(n for n in names if "`%s`" % n not in cases_md))
     assert not missing, "CASES.md lacks %s" % missing
+
+
+def test_sources_list_every_c_file():
+    listed = re.findall(r"(?m)^\s+(otelnet_\w+\.c)\s*$", read("cmake", "otelnet_sources.cmake"))
+    present = [n for n in os.listdir(os.path.join(ROOT, "src")) if n.endswith(".c")]
+    assert sorted(listed) == sorted(present)
+
+
+def test_no_static_mutable_data():
+    # Each connection's state is the caller's: a static variable that isn't const would be
+    # shared by every connection (and every task)
+    found = []
+    for folder in ("src", "ports"):
+        for dirpath, _, files in os.walk(os.path.join(ROOT, folder)):
+            for name in sorted(files):
+                if name.endswith((".c", ".cpp", ".h")):
+                    path = os.path.join(dirpath, name)
+                    with open(path, encoding="utf-8") as f:
+                        lines = f.read().splitlines()
+                    for number, line in enumerate(lines, 1):
+                        if re.match(r"^\s*static\b", line) and \
+                                not re.match(r"^\s*static\s+const\b", line) and \
+                                not _STATIC_FUNCTION.match(line) and \
+                                not line.rstrip().endswith("\\"):  # OTELNET_MEM_STATIC: the caller's
+                            found.append("%s:%d" % (os.path.relpath(path, ROOT), number))
+    assert not found, "static mutable data: %s" % found
