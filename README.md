@@ -46,6 +46,29 @@ python -m pytest tests                  # all Python tests, with the C/Python ta
 | `python/otelnet/` | The Python twin, with type stubs |
 | `tests/` | C and Python tests; `tests/vectors/` holds the cases both run |
 
+## Contributions
+
+Contributions of all sizes are warmly welcome!. Please feel free to:
+
+- Report issues using [the issue guide](docs/create_a_issue.md)
+- Submit pull requests
+- Improve documentation
+- Suggest new features
+- Start a discussion
+
+Let's make the library better for everyone.
+
+---
+
 ## License
 
-MIT; see `LICENSE`.
+MIT License — see ['LICENSE'](LICENSE) file and source file headers.
+
+---
+
+## Author
+
+Muhammad Hassaan Shah
+
+- GitHub: [@thesourcebuild](https://github.com/thesourcebuild)
+- Project: [github.com/thesourcebuild/OpenTelnet](https://github.com/thesourcebuild/OpenTelnet)
