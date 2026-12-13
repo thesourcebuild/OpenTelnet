@@ -1,8 +1,7 @@
 # OpenTelnet
 
 The Telnet protocol (RFC 854, RFC 1143) and its options, for servers and clients: plain
-C99 with static memory, and a Python twin for CPython and MicroPython that behaves the same
-and passes the same tests.
+C99 with static memory, and a Python twin for CPython and MicroPython.
 
 - **No I/O inside.** A port gives each connection its `recv`, `send` and `flush`; ports for
   sockets, ESP-IDF, the Pico W, Arduino, CPython and MicroPython come with it.
@@ -43,6 +42,13 @@ Many sessions at once: one connection object and one `otelnet_mem_t` per client,
 loop over `wait_any()` with the listening socket in the same wait (the Pico W and Arduino
 ports: each connection taken from the application's own accept code).
 
+## Examples
+
+A server and a client for every port, an RFC 2217 COM-PORT bridge for the ESP-IDF, Pico W
+and Arduino boards, and a multi-session server for the desktop and CPython.
+[examples/README.md](examples/README.md) says how to build, load and run each, from the
+command line or in VS Code.
+
 ## Development setup
 
 The Python tests and the interoperability checks use a few tools, pinned in
@@ -72,9 +78,9 @@ inetutils-inetd`). `inetd` is started by hand on a scratch port with
 ## Build and test
 
 ```sh
-cmake -S . -B build
-cmake --build build
-ctest --test-dir build --output-on-failure
+cmake --preset desktop                  # in build/desktop (CMakePresets.json, CMake 3.21+)
+cmake --build --preset desktop
+ctest --preset desktop
 
 python tests/test_otelnet_core.py       # the Python twin (also under MicroPython)
 python tests/test_otelnet_vectors.py
@@ -87,6 +93,9 @@ micropython tests/test_port_mp.py       # the MicroPython port (unix port) over 
 The socket port's loopback test (`test_otelnet_socket`) runs with the C tests; the send
 deadline case takes 5 s.
 
+The project builds the ESP-IDF and Pico W examples too, each platform from its own preset
+([examples/README.md](examples/README.md)).
+
 `CASES.md` lists every test case with the RFC section it checks.
 
 ## Layout
@@ -96,6 +105,7 @@ deadline case takes 5 s.
 | `src/` | The C library: `otelnet_opcodes`, `otelnet_core`, `otelnet_opt_*`, `otelnet_server`, `otelnet_client` (`otelnet.h` includes them all); the Arduino port |
 | `ports/` | The socket port, the ESP-IDF component, the Pico W port |
 | `cmake/` | `otelnet_sources.cmake`: the C sources, for every build that compiles them |
+| `CMakePresets.json` | The project's builds: desktop, each ESP-IDF example, the Pico W examples per board |
 | `python/otelnet/` | The Python twin and the CPython port, with type stubs |
 | `micropython/` | The MicroPython port |
 | `examples/` | Servers, clients and COM-PORT bridges for every port ([examples/README.md](examples/README.md)) |

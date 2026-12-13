@@ -12,10 +12,17 @@ build/
 dist/
 *.egg-info/
 
+# Your own CMake presets (the SDK and toolchain paths of your machine), next to CMakePresets.json
+CMakeUserPresets.json
+
 # ESP-IDF: generated from sdkconfig.defaults and the target on each machine
 sdkconfig
 sdkconfig.old
 managed_components/
+
+# Pico VS Code extension: importing an example's folder copies the SDK's pico_sdk_import.cmake
+# into it (the examples use examples/pico/common's)
+examples/pico/*/pico_sdk_import.cmake
 
 # Editors and Python
 .vscode/

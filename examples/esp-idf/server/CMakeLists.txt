@@ -1,4 +1,6 @@
-# OpenTelnet's ESP-IDF example: server. Build with idf.py build (target esp32 unless set).
+# OpenTelnet's ESP-IDF example: server (target esp32 unless set). Build it in this folder
+# with idf.py build, or in OpenTelnet's folder with its preset in CMakePresets.json:
+#   idf.py --preset esp-idf-server build
 cmake_minimum_required(VERSION 3.22)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

@@ -7,6 +7,71 @@ endif()
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/version" OTELNET_VERSION)
 string(STRIP "${OTELNET_VERSION}" OTELNET_VERSION)
+
+# ---------------------------------------------------------------------------------------
+#  The platform. OpenTelnet's own project builds for one of three (CMakePresets.json names
+#  each build):
+#   - ESP-IDF, when ESP_PLATFORM is set (idf.py and the ESP-IDF VS Code extension set it):
+#     the ESP-IDF example OTELNET_EXAMPLE, as its folder (examples/esp-idf/<example>) builds
+#     it. An ESP-IDF project is one application, so it is one example per build.
+#   - The Pico SDK, when PICO_BOARD is set (pico_w, pico2_w): the Pico W examples.
+#   - Otherwise the host: the libraries, the tests and the desktop examples.
+#  A project that adds OpenTelnet with add_subdirectory() gets the libraries, whatever it
+#  builds for.
+# ---------------------------------------------------------------------------------------
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  if(ESP_PLATFORM)
+    cmake_minimum_required(VERSION 3.22)
+    # No default: a build of another kind (desktop, Pico) that ESP-IDF's tools run stops here
+    # instead of turning into an ESP-IDF build of some example.
+    set(OTELNET_ESP_IDF_EXAMPLES server client comport_bridge)
+    set(OTELNET_EXAMPLE "" CACHE STRING "The ESP-IDF example to build")
+    set_property(CACHE OTELNET_EXAMPLE PROPERTY STRINGS ${OTELNET_ESP_IDF_EXAMPLES})
+    if(NOT OTELNET_EXAMPLE IN_LIST OTELNET_ESP_IDF_EXAMPLES)
+      message(FATAL_ERROR "OTELNET_EXAMPLE is \"${OTELNET_EXAMPLE}\": an ESP-IDF build of "
+                          "OpenTelnet's folder is one of its ESP-IDF examples, chosen by its "
+                          "preset (idf.py --preset esp-idf-server, esp-idf-client or "
+                          "esp-idf-comport-bridge; in the ESP-IDF extension, ESP-IDF: Select "
+                          "Project Configuration). ${CMAKE_BINARY_DIR} is now an ESP-IDF "
+                          "build directory: if it is meant for another platform, delete it.")
+    endif()
+    if(NOT DEFINED ENV{IDF_PATH})
+      message(FATAL_ERROR "IDF_PATH is not set: build the ESP-IDF examples in ESP-IDF's "
+                          "environment (idf.py, the ESP-IDF extension, or a shell that ran "
+                          "ESP-IDF's export script)")
+    endif()
+    include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+    # OpenTelnet's component, and the example's main component
+    set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/ports/esp_idf/otelnet
+                             ${CMAKE_CURRENT_SOURCE_DIR}/examples/esp-idf/${OTELNET_EXAMPLE}/main)
+    # "Trim" the build: main, and what it needs.
+    idf_build_set_property(MINIMAL_BUILD ON)
+    project(otelnet_${OTELNET_EXAMPLE})
+    return()
+  elseif(PICO_BOARD)
+    # The Pico SDK of PICO_SDK_PATH (the environment's or -D), or else the SDK, toolchain and
+    # picotool the Pico VS Code extension installs. Chosen at the first configure and kept,
+    # since the SDK caches PICO_SDK_PATH itself.
+    if(NOT DEFINED CACHE{OTELNET_PICO_VSCODE_SDK})
+      if(PICO_SDK_PATH OR DEFINED ENV{PICO_SDK_PATH})
+        set(OTELNET_PICO_VSCODE_SDK_DEFAULT OFF)
+      else()
+        set(OTELNET_PICO_VSCODE_SDK_DEFAULT ON)
+      endif()
+      set(OTELNET_PICO_VSCODE_SDK ${OTELNET_PICO_VSCODE_SDK_DEFAULT} CACHE BOOL
+          "Build with the Pico SDK, toolchain and picotool of the Raspberry Pi Pico VS Code extension")
+    endif()
+    if(OTELNET_PICO_VSCODE_SDK)
+      include(${CMAKE_CURRENT_SOURCE_DIR}/examples/pico/common/pico_vscode.cmake)
+    endif()
+    # Pull in the Raspberry Pi Pico SDK (must be before project)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/examples/pico/common/pico_sdk_import.cmake)
+    project(OpenTelnet VERSION ${OTELNET_VERSION} LANGUAGES C CXX ASM)
+    add_subdirectory(examples/pico)
+    return()
+  endif()
+endif()
+
 project(OpenTelnet VERSION ${OTELNET_VERSION} LANGUAGES C)
 
 # Tests and examples only when OpenTelnet is the project being built: a project that adds it
@@ -92,7 +157,7 @@ if(OTELNET_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------------------
-#  Examples (desktop; the embedded ones have their own projects under examples/)
+#  Examples (desktop; the ESP-IDF and Pico W ones are the platform builds above)
 # ---------------------------------------------------------------------------------------
 if(OTELNET_BUILD_EXAMPLES)
   add_subdirectory(examples/desktop)

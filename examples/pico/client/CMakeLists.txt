@@ -1,10 +1,31 @@
-# OpenTelnet's Pico W example: client. Configure with the Pico SDK (PICO_SDK_PATH), for the
-# Pico W or, with -DPICO_BOARD=pico2_w, the Pico 2 W.
+# OpenTelnet's Pico W example: client, for the Pico W or (PICO_BOARD pico2_w) the Pico 2 W.
+# This folder is a project of its own: open it in the Raspberry Pi Pico VS Code extension, or
+# configure it with the Pico SDK (PICO_SDK_PATH). OpenTelnet's project builds it too, with the
+# other Pico W examples (CMakePresets.json: pico-w, pico2-w), and sets the SDK up for it then.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+
 cmake_minimum_required(VERSION 3.13)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# The Pico VS Code extension reads and rewrites the next lines, each from the start of its
+# line: the SDK, toolchain and picotool it installs, and the board.
+# == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
+if(WIN32)
+    set(USERHOME $ENV{USERPROFILE})
+else()
+    set(USERHOME $ENV{HOME})
+endif()
+set(sdkVersion 2.3.0)
+set(toolchainVersion 15_2_Rel1)
+set(picotoolVersion 2.3.0)
+set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
+if (EXISTS ${picoVscode})
+    include(${picoVscode})
+endif()
+# ====================================================================================
 # A board with WiFi: pico_w (Pico W) or pico2_w (Pico 2 W).
 set(PICO_BOARD pico_w CACHE STRING "Board type")
 
@@ -17,6 +38,8 @@ pico_sdk_init()
 
 # OpenTelnet: the protocol and the Pico W port (ports/pico_w).
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../../ports/pico_w otelnet)
+
+endif()
 
 # What the examples share (examples/common) and what the Pico examples share (lwipopts.h).
 set(COMMON ${CMAKE_CURRENT_LIST_DIR}/../../common)
@@ -46,3 +69,12 @@ pico_enable_stdio_uart(otelnet_client 0)
 target_compile_options(otelnet_client PRIVATE -Wall -Wextra)
 
 pico_add_extra_outputs(otelnet_client)
+
+# otelnet_client_load: build it to load the program onto the board over USB and start it, as
+# the Pico VS Code extension's Run does (picotool). The board is in BOOTSEL mode, or runs a
+# program with USB stdio, such as these examples, which picotool -f restarts into BOOTSEL.
+add_custom_target(otelnet_client_load
+  COMMAND picotool load $<TARGET_FILE:otelnet_client> -fx
+  COMMENT "Loading otelnet_client onto the board"
+  USES_TERMINAL)
+add_dependencies(otelnet_client_load otelnet_client)

@@ -27,6 +27,8 @@
 
 bool example_pico_wifi_join(void) {
   uint32_t start;
+  uint32_t elapsed = 0U;
+  int err;
   bool joined = false;
 
   stdio_init_all();
@@ -40,10 +42,30 @@ bool example_pico_wifi_join(void) {
   } else {
     cyw43_arch_enable_sta_mode();
     printf("Joining the WiFi network ...\n");
-    joined = (cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, WIFI_PASSWORD, CYW43_AUTH_WPA2_AES_PSK,
-                                                 EXAMPLE_PICO_JOIN_TIMEOUT_MS) == 0);
-    if (joined) {
+    /* The SDK's join ends at the network's first refusal, and a router may refuse one attempt
+     * and take the next: try again, a second apart, until EXAMPLE_PICO_JOIN_TIMEOUT_MS. */
+    start = example_pico_now_ms();
+    for (;;) {
+      err = cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, WIFI_PASSWORD, CYW43_AUTH_WPA2_AES_PSK,
+                                               EXAMPLE_PICO_JOIN_TIMEOUT_MS - elapsed);
+      elapsed = (uint32_t)(example_pico_now_ms() - start);
+      if (err == PICO_OK || err == PICO_ERROR_TIMEOUT ||
+          elapsed + EXAMPLE_PICO_JOIN_RETRY_MS >= EXAMPLE_PICO_JOIN_TIMEOUT_MS) {
+        break;
+      }
+      sleep_ms(EXAMPLE_PICO_JOIN_RETRY_MS);
+      elapsed += EXAMPLE_PICO_JOIN_RETRY_MS;
+    }
+    if (err == PICO_OK) {
+      joined = true;
       printf("Address %s\n", ip4addr_ntoa(netif_ip4_addr(netif_list)));
+    } else if (err == PICO_ERROR_BADAUTH) {
+      printf("The network refused the password\n");
+    } else if (err == PICO_ERROR_TIMEOUT) {
+      printf("Not joined in %u s: the network was not found, or gave no address\n",
+             EXAMPLE_PICO_JOIN_TIMEOUT_MS / 1000U);
+    } else {
+      printf("The network refused the connection (error %d)\n", err);
     }
   }
 

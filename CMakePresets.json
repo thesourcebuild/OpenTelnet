@@ -1,0 +1,106 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "esp-idf-server",
+      "displayName": "ESP-IDF: server",
+      "description": "examples/esp-idf/server, in ESP-IDF's environment: idf.py --preset esp-idf-server, or the ESP-IDF extension's project configuration",
+      "generator": "Ninja",
+      "binaryDir": "build/esp-idf-server",
+      "cacheVariables": {
+        "ESP_PLATFORM": "1",
+        "OTELNET_EXAMPLE": "server",
+        "SDKCONFIG": "./build/esp-idf-server/sdkconfig"
+      },
+      "vendor": {
+        "espressif/vscode-esp-idf": {
+          "settings": [
+            { "type": "compileArgs", "value": ["-DPYTHON_DEPS_CHECKED=1", "--preset", "${presetName}"] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "esp-idf-client",
+      "displayName": "ESP-IDF: client",
+      "description": "examples/esp-idf/client, in ESP-IDF's environment: idf.py --preset esp-idf-client, or the ESP-IDF extension's project configuration",
+      "generator": "Ninja",
+      "binaryDir": "build/esp-idf-client",
+      "cacheVariables": {
+        "ESP_PLATFORM": "1",
+        "OTELNET_EXAMPLE": "client",
+        "SDKCONFIG": "./build/esp-idf-client/sdkconfig"
+      },
+      "vendor": {
+        "espressif/vscode-esp-idf": {
+          "settings": [
+            { "type": "compileArgs", "value": ["-DPYTHON_DEPS_CHECKED=1", "--preset", "${presetName}"] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "esp-idf-comport-bridge",
+      "displayName": "ESP-IDF: COM-PORT bridge",
+      "description": "examples/esp-idf/comport_bridge, in ESP-IDF's environment: idf.py --preset esp-idf-comport-bridge, or the ESP-IDF extension's project configuration",
+      "generator": "Ninja",
+      "binaryDir": "build/esp-idf-comport-bridge",
+      "cacheVariables": {
+        "ESP_PLATFORM": "1",
+        "OTELNET_EXAMPLE": "comport_bridge",
+        "SDKCONFIG": "./build/esp-idf-comport-bridge/sdkconfig"
+      },
+      "vendor": {
+        "espressif/vscode-esp-idf": {
+          "settings": [
+            { "type": "compileArgs", "value": ["-DPYTHON_DEPS_CHECKED=1", "--preset", "${presetName}"] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pico-w",
+      "displayName": "Pico W",
+      "description": "The Pico W examples, with the Pico SDK of PICO_SDK_PATH (its toolchain: PICO_TOOLCHAIN_PATH or the PATH), or else the SDK and toolchain the Raspberry Pi Pico VS Code extension installs",
+      "generator": "Ninja",
+      "binaryDir": "build/pico-w",
+      "cacheVariables": {
+        "PICO_BOARD": "pico_w",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "pico2-w",
+      "displayName": "Pico 2 W",
+      "description": "The Pico W examples for the Pico 2 W, with the Pico SDK of PICO_SDK_PATH (its toolchain: PICO_TOOLCHAIN_PATH or the PATH), or else the SDK and toolchain the Raspberry Pi Pico VS Code extension installs",
+      "generator": "Ninja",
+      "binaryDir": "build/pico2-w",
+      "cacheVariables": {
+        "PICO_BOARD": "pico2_w",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "desktop",
+      "displayName": "Desktop",
+      "description": "The libraries, the tests and the desktop examples, with the host's compiler",
+      "binaryDir": "build/desktop"
+    }
+  ],
+  "buildPresets": [
+    { "name": "esp-idf-server", "configurePreset": "esp-idf-server" },
+    { "name": "esp-idf-client", "configurePreset": "esp-idf-client" },
+    { "name": "esp-idf-comport-bridge", "configurePreset": "esp-idf-comport-bridge" },
+    { "name": "pico-w", "configurePreset": "pico-w" },
+    { "name": "pico2-w", "configurePreset": "pico2-w" },
+    { "name": "desktop", "configurePreset": "desktop", "configuration": "Debug" }
+  ],
+  "testPresets": [
+    {
+      "name": "desktop",
+      "configurePreset": "desktop",
+      "configuration": "Debug",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

@@ -29,13 +29,18 @@ the peer with non-printable bytes as `\xNN`, and at most one warning line per se
 
 ## Building and running
 
-**Desktop** (built with OpenTelnet's CMake project, `OTELNET_BUILD_EXAMPLES`, on by default):
+OpenTelnet's CMake project builds the C examples of every platform, one platform per build
+directory; `CMakePresets.json` names each build (`build/<preset>`).
+
+**Desktop** (`OTELNET_BUILD_EXAMPLES`, on by default):
 
 ```sh
-cmake -S . -B build && cmake --build build
-build/examples/desktop/otelnet_example_server [port]          # 2323 by default
-build/examples/desktop/otelnet_example_client host [port] [-a] [-c] [-v]
+cmake --preset desktop && cmake --build --preset desktop
+build/desktop/examples/desktop/otelnet_example_server [port]  # 2323 by default
+build/desktop/examples/desktop/otelnet_example_client host [port] [-a] [-c] [-v]
 ```
+
+(With Visual Studio's generator, the programs are in `Debug/` below that folder.)
 
 **CPython**: `python examples/cpython/server.py [port]`, `client.py host [port] [-a] [-c] [-v]`.
 
@@ -48,9 +53,21 @@ for servers that send SEND without answering the client's WILL, such as telnetli
 is ignored by git. The clients connect to the host set at the top of their source (it is not
 a credential), where `CLIENT_SB_WHILE_ASKED` (MicroPython: `SB_WHILE_ASKED`) is `-a`.
 
-- **ESP-IDF**: `idf.py build flash monitor` in the example's folder.
-- **Pico W**: configure with the Pico SDK (`-DPICO_BOARD=pico2_w` for the Pico 2 W), build,
-  and copy the `.uf2` to the board.
+- **ESP-IDF**, in ESP-IDF's environment (target `esp32` unless `idf.py set-target` sets
+  another): in OpenTelnet's folder with the example's preset (ESP-IDF 6), as in
+  `idf.py --preset esp-idf-server build flash monitor` (or `esp-idf-client`,
+  `esp-idf-comport-bridge`; each has its `sdkconfig` in its build directory), or
+  `idf.py build flash monitor` in the example's folder (ESP-IDF 5 or 6).
+- **Pico W**: in OpenTelnet's folder, `cmake --preset pico-w && cmake --build --preset pico-w`
+  (`pico2-w` for the Pico 2 W) builds the three examples, with the Pico SDK of `PICO_SDK_PATH`
+  (its toolchain: `PICO_TOOLCHAIN_PATH`, or `arm-none-eabi-gcc` on the PATH), or else the SDK
+  and toolchain the Raspberry Pi Pico VS Code extension installs. Building
+  `otelnet_<example>_load` (`cmake --build --preset pico-w --target otelnet_server_load`, or
+  that build target in CMake Tools) loads the example onto the board with picotool and starts
+  it: the board in BOOTSEL mode (hold BOOTSEL while plugging it in), or running one of these
+  examples. Or copy `build/pico-w/examples/pico/<example>/otelnet_<example>.uf2` to the
+  board in BOOTSEL mode. Each example's folder builds on its own too, with the Pico SDK
+  (`-DPICO_BOARD=pico2_w` for the Pico 2 W).
 - **Arduino**: install OpenTelnet as a library, open the sketch, set the board.
 - **MicroPython**: copy the `otelnet` package (`python/otelnet/*.py` without
   `port_cpython.py`), `micropython/otelnet_port_mp.py`, `examples/python/example_*.py`, this
@@ -59,6 +76,21 @@ a credential), where `CLIENT_SB_WHILE_ASKED` (MicroPython: `SB_WHILE_ASKED`) is 
 
 Then `telnet <address> 2323`, or for a bridge `rfc2217://<address>:2217` (pyserial:
 `serial.serial_for_url("rfc2217://<address>:2217")`).
+
+### In VS Code
+
+- **Desktop**, with CMake Tools: open OpenTelnet's folder and pick the *Desktop* preset.
+- **ESP-IDF**, with Espressif's extension: open OpenTelnet's folder. The extension lists the
+  presets as its project configurations: *ESP-IDF: Select Project Configuration* picks one of
+  the ESP-IDF examples (*ESP-IDF: server*, *client*, *COM-PORT bridge*; the other presets stop
+  the build with a message). Build, Flash, Monitor, Set Espressif Device Target and the SDK
+  Configuration Editor then work on that example. The configuration reaches `idf.py` from
+  ESP-IDF 6.0 on; with ESP-IDF 5, open the example's folder instead.
+- **Pico W**, with Raspberry Pi's extension: it works on one project per folder, so open the
+  example's folder (`examples/pico/server`, ...) and run *Raspberry Pi Pico: Import Pico
+  Project* once. That adds the folder's `.vscode` (ignored by git); its `CMakeLists.txt`
+  already has the extension's lines, which name the SDK, toolchain and picotool versions it
+  installs. *Switch Board* chooses `pico_w` or `pico2_w`.
 
 ## One session at a time
 
