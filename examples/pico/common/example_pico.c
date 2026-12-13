@@ -37,10 +37,45 @@ static void example_pico_pause_ms(uint32_t ms) {
   }
 }
 
+/** What a link status means, for the join's log. */
+static const char *example_pico_link_name(int status) {
+  const char *name = "unknown";
+
+  switch (status) {
+  case CYW43_LINK_DOWN:
+    name = "not joined";
+    break;
+  case CYW43_LINK_JOIN:
+    name = "joining";
+    break;
+  case CYW43_LINK_NOIP:
+    name = "joined, waiting for an address (DHCP)";
+    break;
+  case CYW43_LINK_UP:
+    name = "joined, with an address";
+    break;
+  case CYW43_LINK_FAIL:
+    name = "the network refused the connection";
+    break;
+  case CYW43_LINK_NONET:
+    name = "the network was not found";
+    break;
+  case CYW43_LINK_BADAUTH:
+    name = "the network refused the password";
+    break;
+  default:
+    break;
+  }
+
+  return name;
+}
+
 bool example_pico_wifi_join(void) {
   uint32_t start;
   uint32_t elapsed = 0U;
-  int err;
+  int status = CYW43_LINK_DOWN;
+  int shown = CYW43_LINK_DOWN;
+  bool asked = false;
   bool joined = false;
 
   stdio_init_all();
@@ -54,30 +89,49 @@ bool example_pico_wifi_join(void) {
   } else {
     cyw43_arch_enable_sta_mode();
     printf("Joining the WiFi network ...\n");
-    /* The SDK's join ends at the network's first refusal, and a router may refuse one attempt
-     * and take the next: try again, a second apart, until EXAMPLE_PICO_JOIN_TIMEOUT_MS. */
+    /* The join runs in lwIP and the WiFi driver (polled here, or in the background); this
+     * loop follows its status and logs each change. A router may refuse one attempt and
+     * take the next, so a refusal or a network not found is tried again, a pause apart,
+     * until EXAMPLE_PICO_JOIN_TIMEOUT_MS. */
     start = example_pico_now_ms();
-    for (;;) {
-      err = cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, WIFI_PASSWORD, CYW43_AUTH_WPA2_AES_PSK,
-                                               EXAMPLE_PICO_JOIN_TIMEOUT_MS - elapsed);
+    asked = (cyw43_arch_wifi_connect_async(WIFI_SSID, WIFI_PASSWORD,
+                                           CYW43_AUTH_WPA2_AES_PSK) == 0);
+    while (asked && !joined && elapsed < EXAMPLE_PICO_JOIN_TIMEOUT_MS) {
+      OTELNET_PICO_POLL();
+      status = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
       elapsed = (uint32_t)(example_pico_now_ms() - start);
-      if (err == PICO_OK || err == PICO_ERROR_TIMEOUT ||
-          elapsed + EXAMPLE_PICO_JOIN_RETRY_MS >= EXAMPLE_PICO_JOIN_TIMEOUT_MS) {
-        break;
+      if (status != shown) {
+        printf("  %u.%u s: %s\n", (unsigned)(elapsed / 1000U),
+               (unsigned)((elapsed % 1000U) / 100U), example_pico_link_name(status));
+        shown = status;
       }
-      example_pico_pause_ms(EXAMPLE_PICO_JOIN_RETRY_MS);
-      elapsed += EXAMPLE_PICO_JOIN_RETRY_MS;
+      if (status == CYW43_LINK_UP) {
+        joined = true;
+      } else if (status == CYW43_LINK_FAIL || status == CYW43_LINK_NONET ||
+                 status == CYW43_LINK_BADAUTH) {
+        if (elapsed + EXAMPLE_PICO_JOIN_RETRY_MS < EXAMPLE_PICO_JOIN_TIMEOUT_MS) {
+          example_pico_pause_ms(EXAMPLE_PICO_JOIN_RETRY_MS);
+          asked = (cyw43_arch_wifi_connect_async(WIFI_SSID, WIFI_PASSWORD,
+                                                 CYW43_AUTH_WPA2_AES_PSK) == 0);
+          shown = CYW43_LINK_DOWN; /* the next attempt's first status is shown */
+        } else {
+          elapsed = EXAMPLE_PICO_JOIN_TIMEOUT_MS; /* no time left for another */
+        }
+      } else {
+        /* Joining, or waiting for an address: until there is work, or a moment passed. */
+        cyw43_arch_wait_for_work_until(make_timeout_time_ms(100U));
+      }
     }
-    if (err == PICO_OK) {
-      joined = true;
+    if (joined) {
       printf("Address %s\n", ip4addr_ntoa(netif_ip4_addr(netif_list)));
-    } else if (err == PICO_ERROR_BADAUTH) {
-      printf("The network refused the password\n");
-    } else if (err == PICO_ERROR_TIMEOUT) {
-      printf("Not joined in %u s: the network was not found, or gave no address\n",
-             EXAMPLE_PICO_JOIN_TIMEOUT_MS / 1000U);
+    } else if (!asked) {
+      printf("The WiFi driver refused the join\n");
+    } else if (status == CYW43_LINK_FAIL || status == CYW43_LINK_NONET ||
+               status == CYW43_LINK_BADAUTH) {
+      printf("Not joined: %s\n", example_pico_link_name(status));
     } else {
-      printf("The network refused the connection (error %d)\n", err);
+      printf("Not joined in %u s: %s\n", EXAMPLE_PICO_JOIN_TIMEOUT_MS / 1000U,
+             example_pico_link_name(status));
     }
   }
 

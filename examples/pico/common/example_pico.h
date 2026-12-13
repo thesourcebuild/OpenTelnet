@@ -18,7 +18,8 @@
 /** @brief How long example_pico_wifi_join() waits to join. */
 #define EXAMPLE_PICO_JOIN_TIMEOUT_MS 30000U
 
-/** @brief How long example_pico_wifi_join() waits before trying again when the network refused. */
+/** @brief How long example_pico_wifi_join() waits before trying again when the network
+ *         refused, or wasn't found. */
 #define EXAMPLE_PICO_JOIN_RETRY_MS 1000U
 
 /** @brief How long the examples wait for a USB serial monitor at boot. */
@@ -26,8 +27,9 @@
 
 /**
  * @brief Start stdio (waiting up to EXAMPLE_PICO_USB_WAIT_MS for a USB monitor) and the WiFi
- *        chip, and join the network, trying again while the network refuses, for up to
- *        EXAMPLE_PICO_JOIN_TIMEOUT_MS; print the address, or why it could not join.
+ *        chip, and join the network, trying again while the network refuses or isn't found,
+ *        for up to EXAMPLE_PICO_JOIN_TIMEOUT_MS. Each change of the join's status is printed
+ *        with the time it came; then the address, or why it could not join.
  * @return true once joined.
  */
 bool example_pico_wifi_join(void);
