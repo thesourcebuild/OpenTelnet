@@ -4,8 +4,10 @@
  *
  * Text from the peer (terminal type, environment, display, ...) is printed with every byte
  * outside printable ASCII as @c \\xNN, so a client can't send escape sequences to the
- * console through it. Warnings are printed at most once per second, with a count of those
- * skipped, so a flood of bad input can't stall the decoder on a slow console.
+ * console through it. Event lines are rate-limited: at most @c EXAMPLE_LOG_BURST a second,
+ * the rest counted and reported ("(12 events not shown)") once the second is over, on the
+ * next event or at example_log_poll(). So no flood of input, valid or not (BRK, resizes,
+ * malformed blocks), can stall the decoder on a slow console.
  *
  * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
  *
@@ -28,8 +30,11 @@ extern "C" {
 /** @brief The longest line the log prints (longer text is cut, with "..."). */
 #define EXAMPLE_LOG_LINE 160U
 
-/** @brief The shortest time between two warning lines. */
-#define EXAMPLE_LOG_WARNING_MS 1000U
+/** @brief The most event lines printed in one window; the rest are counted. */
+#define EXAMPLE_LOG_BURST 10U
+
+/** @brief The rate limit's window, in milliseconds. */
+#define EXAMPLE_LOG_WINDOW_MS 1000U
 
 /** @brief Print one line (no line end) on the console. */
 typedef void (*example_print_fn)(void *ctx, const char *line);
@@ -43,9 +48,10 @@ typedef struct {
   void *print_ctx;        /**< Its context. */
   example_now_fn now_ms;  /**< The clock, for the warnings' rate. */
   const char *prefix;     /**< Put before each line ("[2] ", ...), or NULL. */
-  bool warned;            /**< A warning line has been printed. */
-  uint32_t warning_ms;    /**< When the last one was. */
-  uint32_t skipped;       /**< Warnings not printed since. */
+  bool started;           /**< A window has begun. */
+  uint32_t window_ms;     /**< When the current window began. */
+  uint32_t lines;         /**< Event lines printed in it. */
+  uint32_t skipped;       /**< Event lines not printed, still to report. */
 } example_log_t;
 
 /** @brief Prepare a log. */
@@ -55,8 +61,12 @@ void example_log_init(example_log_t *log, example_print_fn print, void *print_ct
 /** @brief Print a line of the example's own (printed as given). */
 void example_log_line(example_log_t *log, const char *line);
 
-/** @brief Print one event (a warning only when the rate allows). */
+/** @brief Print one event, when the rate allows (else count it). */
 void example_log_event(example_log_t *log, const otelnet_event_t *ev);
+
+/** @brief Report the events not shown once their window is over; call it from time to time
+ *         (the examples' poll functions do), so a count isn't lost when a flood stops. */
+void example_log_poll(example_log_t *log);
 
 /**
  * @brief Append @p len bytes of peer text to @p out (NUL-terminated, @p size bytes in all),

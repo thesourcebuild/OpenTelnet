@@ -76,7 +76,8 @@ int8_t otelnet_server_init(otelnet_server_t *s, const otelnet_io_t *io, const ot
 int8_t otelnet_server_negotiate(otelnet_server_t *s);
 
 /**
- * @brief Set the AYT answer (kept by pointer). NULL or empty: AYT becomes an
+ * @brief Set the AYT answer (kept by pointer), sent as data: 0xFF doubled and a bare CR as
+ *        CR NUL, as otelnet_write() sends it. NULL or empty: AYT becomes an
  *        @c OTELNET_EV_COMMAND event.
  */
 void otelnet_server_set_ayt_answer(otelnet_server_t *s, const uint8_t *answer, size_t len);

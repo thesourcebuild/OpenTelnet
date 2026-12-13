@@ -12,7 +12,9 @@ from otelnet import opcodes as op
 
 
 class State:
-    """XDISPLOC state: our X display (bytes), "<host>:<dispnum>[.<screennum>]"."""
+    """XDISPLOC state: our X display (bytes), "<host>:<dispnum>[.<screennum>]" (RFC 1096):
+    set, not empty, since an IS without one is malformed. A terminal with no X display doesn't
+    register XDISPLOC for our side."""
 
     def __init__(self, display=b""):
         self.display = display
@@ -24,18 +26,12 @@ def _on_change(t, state, local, on):
 
 
 def _on_sb(t, state, data):
-    if len(data) == 1 and data[0] == op.SB_SEND:
-        if t.local_enabled(op.OPT_XDISPLOC):
-            t._send_sb(op.OPT_XDISPLOC, op.SB_IS, state.display or b"", True)
-        else:
-            t._warn(core.WARN_SB_NOT_ON, op.OPT_XDISPLOC)
-    elif len(data) >= 2 and data[0] == op.SB_IS:
-        if t.remote_enabled(op.OPT_XDISPLOC):
-            t._text_event(core.EV_XDISPLOC, data[1:])
-        else:
-            t._warn(core.WARN_SB_NOT_ON, op.OPT_XDISPLOC)
-    else:
-        t._warn(core.WARN_SB_MALFORMED, op.OPT_XDISPLOC)
+    # An IS with no display is malformed
+    what = t._send_or_is(op.OPT_XDISPLOC, data, 2)
+    if what == op.SB_SEND:
+        t._send_sb(op.OPT_XDISPLOC, op.SB_IS, state.display or b"", True)
+    elif what == op.SB_IS:
+        t._text_event(core.EV_XDISPLOC, data[1:])
 
 
 # min_sb: the display's length has no limit; 32 is a working minimum.

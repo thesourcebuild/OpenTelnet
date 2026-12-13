@@ -9,7 +9,8 @@ The port gives each connection its I/O as three callables:
 - ``recv(max)``: up to max received bytes without waiting; ``b""`` when none is waiting,
   ``None`` when the connection is gone (closed, reset, failed);
 - ``send(data)``: send all of data, giving up after the port's send deadline; True, or False
-  on failure;
+  on failure. Called with up to MSG_BUF bytes of gathered output at a time, or with a long
+  stretch of the application's data straight from write();
 - ``flush()`` (optional): push out what send queued; True, or False on failure.
 
 Reading is lazy: available() decodes only up to the next data byte, read() takes it, and
@@ -39,7 +40,11 @@ ROLE_CLIENT = 2
 
 SB_GIVE_UP_DEFAULT = 1024
 
-# The most requests one offer sends (the client's: eight WILLs and DO SGA)
+# The connection's output buffer: each message, and each write(), goes to send in pieces of
+# this size, the rest at its end (OTELNET_MSG_BUF)
+MSG_BUF = 128
+
+# The most requests one offer may hold (the client's longest has nine: eight WILLs and DO SGA)
 OFFER_MAX = 16
 
 # Event types (the same numbers as otelnet_event_type_t)
@@ -83,7 +88,8 @@ Q_YES = 1
 Q_WANTNO = 2
 Q_WANTYES = 3
 Q_STATE = 0x0F
-Q_REPORTED = 0x40
+Q_STARTED = 0x20   # the option's code was last told "on" (its on_change)
+Q_REPORTED = 0x40  # the handler was last told "on"
 Q_OPPOSITE = 0x80
 
 # Parser states
@@ -156,6 +162,7 @@ class Event:
         self.sb_data = b""
         self.warning_code = 0
         self.warning_option = 0
+        self.warning_has_option = False
 
 
 class Option:
@@ -208,6 +215,8 @@ class Telnet:
             self._rx_pos = 0
             self._sb = bytearray(sb_size)
             self._sb_len = 0
+            self._tx = bytearray(MSG_BUF)
+            self._tx_len = 0
             self._sb_count = 0
             self._sb_overflow = False
             self._max_options = max_options
@@ -216,6 +225,7 @@ class Telnet:
             self._state = _ST_DATA
             self._verb = 0
             self._give_up = max(sb_size, SB_GIVE_UP_DEFAULT)
+            self._sb_while_asked = False
             self._received = False
             self._ayt_done = False
             self._status_done = False
@@ -252,6 +262,11 @@ class Telnet:
     def set_sb_give_up(self, n):
         """Bound a subnegotiation that never ends (raised to the buffer size)."""
         self._give_up = max(n, len(self._sb))
+
+    def set_sb_while_asked(self, on):
+        """Take a subnegotiation for a side we have asked for but the peer hasn't agreed to
+        yet, as BSD's telnet client does (otelnet_set_sb_while_asked()). Off by default."""
+        self._sb_while_asked = bool(on)
 
     # ── Reading ──────────────────────────────────────────────────────────────
 
@@ -330,32 +345,13 @@ class Telnet:
 
     def write(self, data):
         """Send data: 0xFF doubled, a CR no LF follows in this write as CR NUL (while our
-        BINARY is off). Never flushes. len(data), or ERR."""
+        BINARY is off). Never flushes. len(data), or ERR. The output is gathered in the
+        connection's buffer (MSG_BUF bytes) and sent each time it fills; a stretch of MSG_BUF
+        bytes or more with nothing to escape is sent straight from data in one send, so a
+        long write stays one send instead of many buffer-sized ones."""
         rc = ERR
-        if not self.ended:
-            view = memoryview(data)
-            n = len(data)
-            start = 0
-            ok = True
-            i = 0
-            while i < n and ok:
-                b = data[i]
-                escaped = None
-                if b == op.CMD_IAC:
-                    escaped = _IAC_IAC
-                elif not self.bin_tx and b == op.NVT_CR and (i + 1 >= n or data[i + 1] != op.NVT_LF):
-                    escaped = _CR_NUL
-                if escaped is not None:
-                    if i > start and not self._send(view[start:i]):
-                        ok = False
-                    if ok and not self._send(escaped):
-                        ok = False
-                    start = i + 1
-                i += 1
-            if ok and start < n and not self._send(view[start:n]):
-                ok = False
-            if ok:
-                rc = n
+        if not self.ended and self._tx_send(self._put_data(data)):
+            rc = len(data)
         return rc
 
     def flush(self):
@@ -377,9 +373,10 @@ class Telnet:
         return rc
 
     def send_sb(self, option, data):
-        """Send IAC SB option data IAC SE, with IAC doubled; one flush."""
+        """Send IAC SB option data IAC SE, with IAC doubled; one flush. ERR for an option
+        outside 0..255."""
         rc = ERR
-        if not self.ended:
+        if not self.ended and 0 <= option <= 0xFF:
             msg = bytearray((op.CMD_IAC, op.CMD_SB))
             _put_escaped(msg, bytes((option,)))
             _put_escaped(msg, data)
@@ -410,6 +407,38 @@ class Telnet:
         slot = self._find(opt)
         return slot is not None and (slot.him & Q_STATE) == Q_YES
 
+    def _sb_local(self, opt):
+        """Whether our side of opt takes a subnegotiation received: on, or, with
+        set_sb_while_asked(), asked for (WANTYES, no opposite request queued), starting an
+        asked-for side for the option's code the first time (otelnet_i_sb_local()). Every
+        option's direction rule on the receive path asks this, before reading its state."""
+        slot = self._find(opt)
+        return slot is not None and self._sb_take(slot, True)
+
+    def _sb_remote(self, opt):
+        """The same for the peer's side."""
+        slot = self._find(opt)
+        return slot is not None and self._sb_take(slot, False)
+
+    def _sb_side_on(self, q):
+        """Whether a side in Q state q counts as on for a subnegotiation received."""
+        state = q & Q_STATE
+        return state == Q_YES or (self._sb_while_asked and state == Q_WANTYES and
+                                  (q & Q_OPPOSITE) == 0)
+
+    def _sb_take(self, slot, local):
+        side = slot.us if local else slot.him
+        on = self._sb_side_on(side)
+        if on and (side & Q_STARTED) == 0:
+            # Asked for, not yet on: a side that is on was started as it turned on.
+            if local:
+                slot.us = side | Q_STARTED
+            else:
+                slot.him = side | Q_STARTED
+            if slot.option.on_change is not None:
+                slot.option.on_change(self, slot.state, local, True)
+        return on
+
     def send_timing_mark(self):
         """Send DO TIMING-MARK; the answer is an EV_TIMING_MARK event."""
         rc = ERR
@@ -437,20 +466,86 @@ class Telnet:
                 self._in_handler = False
 
     def _warn(self, code, option):
+        """Raise EV_WARNING about option, or about no option when it is None (BINARY's code
+        is 0 too)."""
         ev = Event(EV_WARNING)
         ev.warning_code = code
-        ev.warning_option = option
+        ev.warning_option = 0 if option is None else option
+        ev.warning_has_option = option is not None
         self._emit(ev)
 
     def _send_message(self, data, decoder):
-        """Send one message and flush it. From the decoder, a failure ends the connection."""
-        ok = not self.ended and self._send(data)
+        """Send one message, in pieces of MSG_BUF bytes, and flush it. From the decoder, a
+        failure ends the connection."""
+        return self._end_message(not self.ended and self._tx_put(data), decoder)
+
+    def _end_message(self, ok, decoder):
+        """Send what is gathered while ok, and flush it (otelnet_i_msg_end()). From the
+        decoder, a failure ends the connection."""
+        ok = self._tx_send(ok)
         if ok and self._flush is not None:
             ok = self._flush()
         rc = OK if ok else ERR
         if not ok and decoder:
             self.end()
         return rc
+
+    def _put_data(self, data):
+        """Data into the output: 0xFF doubled, and while our BINARY is off a CR no LF follows
+        within data as CR NUL (RFC 854). write() and the AYT answer. False once a send
+        failed."""
+        view = memoryview(data)
+        n = len(data)
+        start = 0
+        ok = True
+        i = 0
+        while i < n and ok:
+            b = data[i]
+            escaped = None
+            if b == op.CMD_IAC:
+                escaped = _IAC_IAC
+            elif not self.bin_tx and b == op.NVT_CR and (i + 1 >= n or data[i + 1] != op.NVT_LF):
+                escaped = _CR_NUL
+            if escaped is not None:
+                ok = self._write_run(view[start:i]) and self._tx_put(escaped)
+                start = i + 1
+            i += 1
+        if ok and start < n:
+            ok = self._write_run(view[start:n])
+        return ok
+
+    def _tx_put(self, data):
+        """Gather data in the output buffer, sending it each time it fills, so a message's
+        sends depend on its bytes alone. False once a send failed."""
+        ok = True
+        n = len(data)
+        done = 0
+        while ok and done < n:
+            take = min(n - done, MSG_BUF - self._tx_len)
+            self._tx[self._tx_len:self._tx_len + take] = data[done:done + take]
+            self._tx_len += take
+            done += take
+            if self._tx_len == MSG_BUF:
+                ok = self._tx_send(True)
+        return ok
+
+    def _write_run(self, data):
+        """One stretch of write()'s data with nothing to escape in it. A short one is
+        gathered in the buffer; one of MSG_BUF bytes or more is sent straight from data,
+        after what is gathered. False once a send failed."""
+        if len(data) >= MSG_BUF:
+            ok = self._tx_send(True) and self._send(data)
+        else:
+            ok = self._tx_put(data)
+        return ok
+
+    def _tx_send(self, ok):
+        """Send what the output buffer holds (one send) while ok, and empty it either way,
+        so the next message starts clean. ok, or False when the send failed."""
+        if ok and self._tx_len > 0:
+            ok = self._send(memoryview(self._tx)[:self._tx_len])
+        self._tx_len = 0
+        return ok
 
     def _status_due(self):
         due = not self._status_done
@@ -473,6 +568,26 @@ class Telnet:
         msg.append(op.CMD_IAC)
         msg.append(op.CMD_SE)
         return self._send_message(msg, decoder)
+
+    def _send_or_is(self, opt, data, is_min):
+        """Sort out a block of a SEND / IS option (TTYPE, TSPEED, XDISPLOC): op.SB_SEND for a
+        SEND alone while our side is on, op.SB_IS for an IS of at least is_min bytes (its
+        command included) while the peer's side is on (each as _sb_local() / _sb_remote()
+        take it), else None, with its warning raised (otelnet_i_send_or_is())."""
+        what = None
+        if len(data) == 1 and data[0] == op.SB_SEND:
+            if self._sb_local(opt):
+                what = op.SB_SEND
+            else:
+                self._warn(WARN_SB_NOT_ON, opt)
+        elif len(data) >= 1 and len(data) >= is_min and data[0] == op.SB_IS:
+            if self._sb_remote(opt):
+                what = op.SB_IS
+            else:
+                self._warn(WARN_SB_NOT_ON, opt)
+        else:
+            self._warn(WARN_SB_MALFORMED, opt)
+        return what
 
     def _text_event(self, type, text):
         ev = Event(type)
@@ -559,7 +674,7 @@ class Telnet:
                 self._state = _ST_SB
                 self._sb_byte(op.CMD_IAC)
             else:
-                self._warn(WARN_SB_CUT, self._sb[0] if self._sb_len > 0 else 0)
+                self._warn(WARN_SB_CUT, self._sb[0] if self._sb_len > 0 else None)
                 out = self._command(b)
         else:
             self._state = _ST_DATA
@@ -585,8 +700,9 @@ class Telnet:
             if self._ayt is None:
                 self._command_event(b)
             elif not self._ayt_done:
+                # The answer is data: escaped like write()'s, then flushed
                 self._ayt_done = True
-                self._send_message(self._ayt, True)
+                self._end_message(not self.ended and self._put_data(self._ayt), True)
         elif b in (op.CMD_EC, op.CMD_EL):
             if self._ec_el_mapped:
                 out = self._ec_byte if b == op.CMD_EC else self._el_byte
@@ -600,9 +716,9 @@ class Telnet:
         elif b in (op.CMD_IP, op.CMD_AO, op.CMD_BRK, op.CMD_EOF, op.CMD_SUSP, op.CMD_ABORT):
             self._command_event(b)
         elif b == op.CMD_SE:
-            self._warn(WARN_OUT_OF_TURN, 0)
+            self._warn(WARN_OUT_OF_TURN, None)
         else:
-            self._warn(WARN_UNKNOWN_COMMAND, 0)
+            self._warn(WARN_UNKNOWN_COMMAND, None)
         return out
 
     def _command_event(self, cmd):
@@ -623,7 +739,7 @@ class Telnet:
 
     def _sb_end(self):
         if self._sb_len == 0:
-            self._warn(WARN_SB_MALFORMED, 0)
+            self._warn(WARN_SB_MALFORMED, None)
         elif self._sb_overflow:
             self._warn(WARN_SB_TOO_LONG, self._sb[0])
         else:
@@ -633,7 +749,9 @@ class Telnet:
                 self._warn(WARN_SB_NOT_ON, opt)
             elif slot.option.on_sb is not None:
                 slot.option.on_sb(self, slot.state, memoryview(self._sb)[1:self._sb_len])
-            elif (slot.us & Q_STATE) == Q_YES or (slot.him & Q_STATE) == Q_YES:
+            elif self._sb_side_on(slot.us) or self._sb_side_on(slot.him):
+                # An application's own option: no option code to start, and the application
+                # applies the direction rule (with this setting, a side it asked for counts too).
                 ev = Event(EV_SB)
                 ev.sb_option = opt
                 ev.sb_data = bytes(self._sb[1:self._sb_len])
@@ -717,7 +835,7 @@ class Telnet:
 
     def _q_set(self, slot, local, q):
         side = slot.us if local else slot.him
-        side = (side & Q_REPORTED) | (q & (Q_STATE | Q_OPPOSITE))
+        side = (side & (Q_STARTED | Q_REPORTED)) | (q & (Q_STATE | Q_OPPOSITE))
         if local:
             slot.us = side
         else:
@@ -730,17 +848,21 @@ class Telnet:
                 self.bin_rx = state in (Q_YES, Q_WANTNO)
 
     def _q_settled(self, slot, local, refused):
+        """Tell the option's code and the handler, each when the settled state changed from
+        what they were last told (the option's code may have been told "on" already, by
+        _sb_take()), and the handler when our request was refused."""
         side = slot.us if local else slot.him
         on = (side & Q_STATE) == Q_YES
+        started = (side & Q_STARTED) != 0
         reported = (side & Q_REPORTED) != 0
-        if on != reported:
-            side = (side | Q_REPORTED) if on else (side & (Q_STATE | Q_OPPOSITE))
-            if local:
-                slot.us = side
-            else:
-                slot.him = side
-            if slot.option.on_change is not None:
-                slot.option.on_change(self, slot.state, local, on)
+        # Both are told now: the state and the queue bit stay.
+        side = (side & (Q_STATE | Q_OPPOSITE)) | ((Q_STARTED | Q_REPORTED) if on else 0)
+        if local:
+            slot.us = side
+        else:
+            slot.him = side
+        if on != started and slot.option.on_change is not None:
+            slot.option.on_change(self, slot.state, local, on)
         if (on != reported or refused) and not self.ended:
             ev = Event(EV_OPTION)
             ev.option_code = slot.option.code

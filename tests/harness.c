@@ -347,8 +347,12 @@ void h_describe(const otelnet_event_t *ev) {
     (void)append_hex(line, sizeof(line), n, &ev->sb.data);
     break;
   case OTELNET_EV_WARNING:
-    snprintf(line, sizeof(line), "WARN %s %u", otelnet_warning_name(ev->warning.code),
-             ev->warning.option);
+    if (ev->warning.has_option) {
+      snprintf(line, sizeof(line), "WARN %s %u", otelnet_warning_name(ev->warning.code),
+               ev->warning.option);
+    } else {
+      snprintf(line, sizeof(line), "WARN %s -", otelnet_warning_name(ev->warning.code));
+    }
     break;
   default:
     snprintf(line, sizeof(line), "EVENT %d", (int)ev->type);

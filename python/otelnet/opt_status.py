@@ -110,13 +110,13 @@ def _entries(t, data, count):
 
 def _on_sb(t, state, data):
     if len(data) == 1 and data[0] == op.SB_SEND:
-        if not t.local_enabled(op.OPT_STATUS):
+        if not t._sb_local(op.OPT_STATUS):
             t._warn(core.WARN_SB_NOT_ON, op.OPT_STATUS)
         elif t._status_due():
             _send_is(t)
     elif len(data) >= 1 and data[0] == op.SB_IS:
         ok, count = _valid(data[1:])
-        if not t.remote_enabled(op.OPT_STATUS):
+        if not t._sb_remote(op.OPT_STATUS):
             t._warn(core.WARN_SB_NOT_ON, op.OPT_STATUS)
         elif not ok:
             t._warn(core.WARN_SB_MALFORMED, op.OPT_STATUS)

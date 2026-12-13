@@ -6,8 +6,10 @@ console). The console is put in raw mode, and each key goes to the client sessio
 each resize; $TERM is the terminal type, $USER (Windows: %USERNAME%) the USER variable.
 Ctrl-] opens the telnet> prompt.
 
-    python examples/cpython/client.py host [port] [-c] [-v]
+    python examples/cpython/client.py host [port] [-a] [-c] [-v]
       port  2323 when left out
+      -a    take a subnegotiation for an option offered but not yet agreed, as BSD telnet
+            does (servers that send SEND without answering WILL, such as telnetlib3's)
       -c    offer COM-PORT (to an RFC 2217 access server such as the bridges)
       -v    show every event
 """
@@ -113,7 +115,7 @@ def now_ms():
     return int(time.monotonic() * 1000)
 
 
-def run(host, port, comport, verbose):
+def run(host, port, comport, verbose, sb_while_asked):
     rc = 1
     conn = port_cpython.connect(host, port, CONNECT_TIMEOUT)
     if conn is None:
@@ -126,7 +128,8 @@ def run(host, port, comport, verbose):
         conn.attach(client.cli.t)
         user = os.environ.get("USERNAME" if sys.platform == "win32" else "USER")
         if client.start(os.environ.get("TERM", "VT100").encode(), user.encode() if user else None,
-                        size.columns, size.lines, LINE_SPEED, comport, verbose) == core.OK:
+                        size.columns, size.lines, LINE_SPEED, comport, verbose,
+                        sb_while_asked) == core.OK:
             rc = 0
             while conn.wait(KEY_POLL) >= 0 and client.poll() == core.OK:
                 new_size = shutil.get_terminal_size()
@@ -145,10 +148,10 @@ def main():
     port = int(args[1]) if len(args) > 1 and args[1].isdigit() else DEFAULT_PORT
     rc = 2
     if len(args) not in (1, 2) or not 1 <= port <= 65535 or \
-            any(f not in ("-c", "-v") for f in flags):
-        print("Usage: %s host [port] [-c] [-v]" % sys.argv[0], file=sys.stderr)
+            any(f not in ("-a", "-c", "-v") for f in flags):
+        print("Usage: %s host [port] [-a] [-c] [-v]" % sys.argv[0], file=sys.stderr)
     else:
-        rc = run(args[0], port, "-c" in flags, "-v" in flags)
+        rc = run(args[0], port, "-c" in flags, "-v" in flags, "-a" in flags)
     return rc
 
 

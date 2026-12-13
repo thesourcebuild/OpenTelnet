@@ -71,7 +71,7 @@ static void otelnet_naws_on_change(otelnet_t *t, void *state, bool local, bool o
 /** @brief A report from the peer, while its NAWS is on. */
 static void otelnet_naws_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t len) {
   (void)state;
-  if (!otelnet_remote_enabled(t, OTELNET_OPT_NAWS)) {
+  if (!otelnet_i_sb_remote(t, OTELNET_OPT_NAWS)) {
     otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_NAWS);
   } else if (len < 4U) {
     otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_NAWS);
@@ -87,8 +87,6 @@ static void otelnet_naws_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t 
 
 /** @brief IAC SB NAWS width height IAC SE, 16 bits each, most significant byte first. */
 static int8_t otelnet_naws_send(otelnet_t *t, const otelnet_naws_t *naws, bool decoder) {
-  static const uint8_t start[3] = {OTELNET_CMD_IAC, OTELNET_CMD_SB, OTELNET_OPT_NAWS};
-  static const uint8_t end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
   uint8_t size[4];
   otelnet_msg_t m;
 
@@ -97,10 +95,9 @@ static int8_t otelnet_naws_send(otelnet_t *t, const otelnet_naws_t *naws, bool d
   size[2] = (uint8_t)(naws->height >> 8);
   size[3] = (uint8_t)(naws->height & 0xFFU);
   otelnet_i_msg_begin(&m, t, decoder);
-  otelnet_i_msg_put(&m, start, sizeof(start));
+  otelnet_i_msg_sb_begin(&m, OTELNET_OPT_NAWS);
   otelnet_i_msg_put_escaped(&m, size, sizeof(size));
-  otelnet_i_msg_put(&m, end, sizeof(end));
-  return otelnet_i_msg_end(&m);
+  return otelnet_i_msg_sb_end(&m);
 }
 
 /*################################### END OF FILE ######################################*/

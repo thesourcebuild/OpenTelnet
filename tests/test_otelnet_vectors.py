@@ -102,6 +102,7 @@ def setup(case):
         assert c.t.use(opt, state, POLICIES[use["policy"]]) == core.OK, "use " + str(option)
     if case.get("give_up", 0) > 0:
         c.t.set_sb_give_up(case["give_up"])
+    c.t.set_sb_while_asked(case.get("sb_while_asked", False))
     if "ayt" in case:
         c.srv.set_ayt_answer(hex_bytes(case["ayt"]) or None)
     if "map_ec_el" in case:

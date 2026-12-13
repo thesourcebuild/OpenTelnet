@@ -68,8 +68,10 @@ class Client:
         self.over = False
 
     def start(self, term=b"UNKNOWN", user=None, width=0, height=0, speed=0, comport=False,
-              verbose=False):
-        """The options asked for and the offer. OK or ERR."""
+              verbose=False, sb_while_asked=False):
+        """The options asked for and the offer. OK or ERR. sb_while_asked: take a
+        subnegotiation for an option offered but not yet agreed (set_sb_while_asked()), for
+        servers that send SEND without answering our WILL, such as telnetlib3's."""
         t = self.cli.t
         both = core.POLICY_LOCAL | core.POLICY_REMOTE
         local = core.POLICY_LOCAL
@@ -88,6 +90,7 @@ class Client:
             ok = t.use(opt_tspeed.option, opt_tspeed.State(speed, speed), local) == core.OK
         if ok and comport:
             ok = t.use(opt_comport.option, None, local) == core.OK
+        t.set_sb_while_asked(sb_while_asked)
         t.set_handler(self._on_event)
         ok = ok and self.cli.negotiate() == core.OK
         return core.OK if ok else core.ERR
@@ -103,6 +106,7 @@ class Client:
         when the server has gone or quit was typed (then close the connection)."""
         rc = core.ERR
         if not self.over:
+            self._log.poll()
             self._output()
             k = self._read_key() if not self.over else -1
             while k >= 0 and not self.over:

@@ -116,6 +116,7 @@ typedef struct {
   size_t sb_size;        /* 0: the harness's 64 */
   bool flush;
   size_t give_up;        /* 0: the default */
+  bool sb_while_asked;   /* otelnet_set_sb_while_asked(t, true) */
   bool set_ayt;
   const uint8_t *ayt;
   size_t ayt_len;
@@ -183,12 +184,12 @@ def generate(paths):
         if "slc" in linemode:
             lines.append(c_slc("v%d_slc" % ci, linemode["slc"]))
         tspeed = case.get("tspeed", [0, 0])
-        cases[ci]["_c"] = ("  {%s, %s, %s, %d, %d, %s, %d, %s, v%d_ayt, %d, %s, %dU, %dU, v%d_uses, %d, "
+        cases[ci]["_c"] = ("  {%s, %s, %s, %d, %d, %s, %d, %s, %s, v%d_ayt, %d, %s, %dU, %dU, v%d_uses, %d, "
                            "v%d_ttype, %d, {%dU, %dU}, %s, v%d_env, %d, v%d_charset, %d, %s, %dU, "
                            "%dU, %s, v%d_steps, %d}") % (
             c_string(case["name"]), c_string(case.get("rfc", "")), c_string(case["setup"]),
             case.get("chunk", 0), case.get("sb_size", 0), "true" if case.get("flush") else "false",
-            case.get("give_up", 0),
+            case.get("give_up", 0), "true" if case.get("sb_while_asked") else "false",
             "true" if "ayt" in case else "false", ci, len(hex_bytes(ayt)) if ayt else 0,
             "true" if "map_ec_el" in case else "false",
             case.get("map_ec_el", [0, 0])[0], case.get("map_ec_el", [0, 0])[1],

@@ -77,6 +77,7 @@ void app_main(void) {
     config.term = "VT100";
     config.width = 80U;
     config.height = 24U;
+    config.sb_while_asked = CLIENT_SB_WHILE_ASKED;
     otelnet_socket_attach(&conn, &s_client.cli.t, &io);
     if (example_client_start(&s_client, &io, &console, &config, example_idf_now_ms) ==
         OTELNET_OK) {

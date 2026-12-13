@@ -27,6 +27,10 @@
 #define CLIENT_HOST "192.168.1.10"
 #define CLIENT_PORT 2323U
 
+/* Take a subnegotiation for an option offered but not yet agreed, as BSD telnet does: for
+ * hosts that send SEND without answering our WILL, such as telnetlib3's server. */
+#define CLIENT_SB_WHILE_ASKED false
+
 #define CONNECT_TIMEOUT_MS 10000U
 
 static uint8_t s_ring[TCP_WND];
@@ -81,6 +85,7 @@ int main(void) {
       config.term = "VT100";
       config.width = 80U;
       config.height = 24U;
+      config.sb_while_asked = CLIENT_SB_WHILE_ASKED;
       otelnet_pico_attach(&s_conn, &s_client.cli.t, &io);
       if (example_client_start(&s_client, &io, &console, &config, example_pico_now_ms) ==
           OTELNET_OK) {

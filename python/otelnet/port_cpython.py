@@ -8,8 +8,14 @@ ports/socket/otelnet_socket.c, with the same rules:
   has input to decode (``t.pending()``);
 - a send waits for room, but gives up once the whole call has taken SEND_DEADLINE seconds,
   progress or not, so a client that stops reading ends its session;
-- a connected socket has no Nagle delay (TCP_NODELAY) and has TCP keepalive (a peer that
-  vanished is dropped). CPython ignores SIGPIPE, so a failed send is an error.
+- a connected socket has no Nagle delay (TCP_NODELAY), has TCP keepalive (a peer that
+  vanished is dropped), and keeps urgent data in the stream (SO_OOBINLINE: the DM of a
+  Telnet Synch, sent as TCP urgent data, is decoded in its place). A failed send is an
+  error, never SIGPIPE: MSG_NOSIGNAL where the system has it, SO_NOSIGPIPE on macOS, and
+  Windows has no SIGPIPE;
+- no socket is inherited by a program the process starts (Python's default, PEP 446);
+- waiting takes no descriptor: each Connection and Listener keeps one select.poll() (Linux,
+  macOS, the BSDs), and Windows waits with select.select().
 
 One connection at a time::
 
@@ -18,13 +24,15 @@ One connection at a time::
     LOOP_WAIT = 1.0
 
     listener = port_cpython.listen(2323)
-    conn = listener.accept(LOOP_WAIT)    # None: nobody came (call again)
-    srv = server.Server(conn.recv, conn.send)
-    conn.attach(srv.t)
-    srv.negotiate()
-    while conn.wait(LOOP_WAIT) >= 0 and srv.t.available() >= 0:
-        ...                              # srv.t.read() while available() is 1
-    conn.close()
+    while True:
+        conn = listener.accept(LOOP_WAIT)    # None: nobody came (wait again)
+        if conn is not None:
+            srv = server.Server(conn.recv, conn.send)
+            conn.attach(srv.t)
+            srv.negotiate()
+            while conn.wait(LOOP_WAIT) >= 0 and srv.t.available() >= 0:
+                ...                          # srv.t.read() while available() is 1
+            conn.close()
 
 Many connections: one Connection and one connection object per client, and one loop over
 ``wait_any()``, with the listener in the same wait. CPython only (MicroPython has
@@ -32,7 +40,8 @@ micropython/otelnet_port_mp.py). No recursion.
 """
 
 import errno
-import selectors
+import math
+import select
 import socket
 import sys
 import time
@@ -53,6 +62,20 @@ REFUSE_MAX = 8        # the most clients one refuse_waiting() turns away
 
 # A connect still going on in the background (Windows reports WSAEWOULDBLOCK)
 _IN_PROGRESS = (errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EAGAIN, errno.EINTR, 10035)
+
+# A failed send reports an error instead of raising SIGPIPE: the flag where the system has
+# it; macOS has the socket option instead, which Python doesn't name (0x1022 there)
+_SEND_FLAGS = getattr(socket, "MSG_NOSIGNAL", 0)
+_SO_NOSIGPIPE = getattr(socket, "SO_NOSIGPIPE", 0x1022 if sys.platform == "darwin" else None)
+
+# poll() where the system has it; Windows has select() only
+_POLL = hasattr(select, "poll")
+_WAIT_MAX_MS = 0x7FFFFFFF  # the longest one wait poll() takes
+
+# What a wait is for
+_FOR_INPUT = 0    # input, a client to accept, the peer's close or an error
+_FOR_ROOM = 1     # room to send
+_FOR_CONNECT = 2  # a connect that completes or fails
 
 
 def _keepalive(sock):
@@ -75,24 +98,66 @@ def _keepalive(sock):
 
 
 def _setup(sock):
-    """A connected socket: non-blocking, no Nagle delay, keepalive."""
+    """A connected socket: non-blocking, no Nagle delay, urgent data in the stream,
+    keepalive, no SIGPIPE."""
     sock.setblocking(False)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    # A Synch's DM, sent as urgent data, is decoded in its place (not taken out of the
+    # stream, leaving IAC to swallow the byte after it)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_OOBINLINE, 1)
+    if _SEND_FLAGS == 0 and _SO_NOSIGPIPE is not None:
+        sock.setsockopt(socket.SOL_SOCKET, _SO_NOSIGPIPE, 1)
     _keepalive(sock)
 
 
-def _wait_sock(sock, events, timeout):
-    """Wait until sock is readable (or writable), or timeout seconds have passed. An error or
-    the peer's close counts as ready. Return 1 when ready, 0 on timeout, ERR when the wait
-    failed."""
-    rc = core.ERR
-    try:
-        with selectors.DefaultSelector() as sel:
-            sel.register(sock, events)
-            rc = 1 if sel.select(max(timeout, 0)) else 0
-    except (OSError, ValueError):
+def _wait_ms(timeout):
+    """timeout seconds as poll()'s milliseconds: rounded up (a wait never ends early), and no
+    more than it takes."""
+    return min(math.ceil(max(timeout, 0) * 1000), _WAIT_MAX_MS)
+
+
+class _Waiter:
+    """One socket's waits, with nothing made per wait: the select.poll() made here where the
+    system has poll() (no descriptor, one system call a wait), select.select() on Windows
+    (no descriptor either)."""
+
+    def __init__(self, sock):
+        self._sock = sock
+        self._poll = None
+        self._events = 0
+        if _POLL:
+            self._events = select.POLLIN
+            self._poll = select.poll()
+            self._poll.register(sock, self._events)
+
+    def wait(self, what, timeout):
+        """Wait until the socket has what `what` asks for (_FOR_INPUT, _FOR_ROOM or
+        _FOR_CONNECT), or timeout seconds have passed. An error or the peer's close counts
+        as ready; Python takes up a wait a signal cut short (PEP 475). Return 1 when ready,
+        0 on timeout, ERR when the wait failed."""
         rc = core.ERR
-    return rc
+        try:
+            if self._poll is not None:
+                events = select.POLLIN if what == _FOR_INPUT else select.POLLOUT
+                if events != self._events:
+                    self._poll.modify(self._sock, events)
+                    self._events = events
+                rc = 1 if self._poll.poll(_wait_ms(timeout)) else 0
+            else:
+                seconds = _wait_ms(timeout) / 1000
+                if what == _FOR_INPUT:
+                    found = select.select((self._sock,), (), (), seconds)
+                elif what == _FOR_ROOM:
+                    found = select.select((), (self._sock,), (), seconds)
+                else:
+                    # A failed connect is reported among the exceptions, not as writable.
+                    # Only a connect looks there: unread urgent data is reported there too,
+                    # and would end every wait
+                    found = select.select((), (self._sock,), (self._sock,), seconds)
+                rc = 1 if found[0] or found[1] or found[2] else 0
+        except (OSError, ValueError):
+            rc = core.ERR
+        return rc
 
 
 class Connection:
@@ -103,6 +168,7 @@ class Connection:
         self.sock = sock
         self.t = None
         self.ready = False  # set by wait_any()
+        self._waiter = _Waiter(sock)
 
     def attach(self, t):
         """Keep t, the connection on this socket, for wait(), wait_any() and close()."""
@@ -130,11 +196,11 @@ class Connection:
         ok = self.sock is not None
         while ok and len(view) > 0:
             try:
-                view = view[self.sock.send(view):]
+                view = view[self.sock.send(view, _SEND_FLAGS):]
             except (BlockingIOError, InterruptedError):
                 # No room: wait for the peer to take some, within the call's deadline
                 left = deadline - time.monotonic()
-                ok = left > 0 and _wait_sock(self.sock, selectors.EVENT_WRITE, left) >= 0
+                ok = left > 0 and self._waiter.wait(_FOR_ROOM, left) >= 0
             except OSError:
                 ok = False  # the peer is gone, or another error
         return ok
@@ -149,7 +215,7 @@ class Connection:
             if self.t is not None and self.t.pending():
                 rc = 1
             else:
-                rc = _wait_sock(self.sock, selectors.EVENT_READ, timeout)
+                rc = self._waiter.wait(_FOR_INPUT, timeout)
         return rc
 
     def close(self):
@@ -160,6 +226,7 @@ class Connection:
         if self.sock is not None:
             self.sock.close()
             self.sock = None
+            self._waiter = None
 
 
 class Listener:
@@ -169,6 +236,7 @@ class Listener:
         self.sock = sock
         self.t = None       # never a connection: wait_any() only asks its socket
         self.ready = False  # set by wait_any(): a client waits to be accepted
+        self._waiter = _Waiter(sock)
 
     def port(self):
         """The TCP port it listens on."""
@@ -182,7 +250,7 @@ class Listener:
         conn = None
         failed = self.sock is None
         if not failed:
-            ready = _wait_sock(self.sock, selectors.EVENT_READ, timeout)
+            ready = self._waiter.wait(_FOR_INPUT, timeout)
             failed = ready < 0
             if ready > 0:
                 try:
@@ -207,7 +275,7 @@ class Listener:
         refused = 0
         more = self.sock is not None
         while more and refused < REFUSE_MAX:
-            more = _wait_sock(self.sock, selectors.EVENT_READ, 0) > 0
+            more = self._waiter.wait(_FOR_INPUT, 0) > 0
             if more:
                 try:
                     sock, _ = self.sock.accept()
@@ -222,6 +290,7 @@ class Listener:
         if self.sock is not None:
             self.sock.close()
             self.sock = None
+            self._waiter = None
 
 
 def listen(port, backlog=4):
@@ -250,23 +319,24 @@ def listen(port, backlog=4):
 
 def _try_connect(info, deadline):
     """Connect to one address (a getaddrinfo() entry) before deadline: a Connection, or
-    None."""
+    None (an address no socket can be made for, such as IPv6 where it is off, included)."""
     conn = None
+    sock = None
     family, kind, proto, _, address = info
-    sock = socket.socket(family, kind, proto)
     try:
+        sock = socket.socket(family, kind, proto)
         _setup(sock)
         err = sock.connect_ex(address)
         if err in _IN_PROGRESS:
-            # Non-blocking: the connection completes in the background
-            left = deadline - time.monotonic()
-            ok = left > 0 and _wait_sock(sock, selectors.EVENT_WRITE, left) > 0
+            # Non-blocking: the connection completes in the background. It is checked at
+            # least once (a deadline already passed: without waiting)
+            ok = _Waiter(sock).wait(_FOR_CONNECT, deadline - time.monotonic()) > 0
             err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) if ok else -1
         if err == 0:
             conn = Connection(sock)
-    except OSError:
+    except (OSError, ValueError, OverflowError):
         conn = None
-    if conn is None:
+    if conn is None and sock is not None:
         sock.close()
     return conn
 
@@ -274,16 +344,21 @@ def _try_connect(info, deadline):
 def connect(host, port, timeout):
     """Connect to host (a name, or an IPv4 or IPv6 address) on port, trying each of its
     addresses until one connects or timeout seconds have passed. Name resolution is the
-    system's and is not bounded by timeout. Return a Connection, or None."""
+    system's and is not bounded by timeout: the time counts once the name is resolved, and
+    the first address is always tried. A timeout of 0 only checks: each address is tried
+    once, without waiting, so only a connection made at once (loopback's can be) succeeds.
+    Return a Connection, or None."""
     conn = None
-    deadline = time.monotonic() + timeout
     try:
         infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM, socket.IPPROTO_TCP)
-    except OSError:
-        infos = []
+    except (OSError, ValueError):
+        infos = []  # no such name, or none can be (UnicodeError: a label over 63 characters)
+    deadline = time.monotonic() + timeout
+    first = True
     for info in infos:
-        if conn is None and time.monotonic() < deadline:
+        if conn is None and (first or timeout <= 0 or time.monotonic() < deadline):
             conn = _try_connect(info, deadline)
+        first = False
     return conn
 
 
@@ -292,28 +367,35 @@ def wait_any(conns, timeout):
     input, or timeout seconds have passed, and set each one's ready. Return at once for
     those whose connection has input left to decode. A Listener is ready when a client
     waits to be accepted. Return how many are ready (0 on timeout), or ERR when the wait
-    failed."""
+    failed. Each call makes one select.poll() (select.select()'s lists on Windows), which
+    takes no descriptor."""
     rc = core.ERR
     ready = 0
+    socks = []
     for c in conns:
         if c is not None:
             c.ready = c.sock is not None and c.t is not None and c.t.pending()
             ready += 1 if c.ready else 0
+            if c.sock is not None:
+                socks.append(c.sock)
+    wait = 0 if ready > 0 else timeout
     try:
-        with selectors.DefaultSelector() as sel:
-            for c in conns:
-                if c is not None and c.sock is not None:
-                    sel.register(c.sock, selectors.EVENT_READ, c)
-            if len(sel.get_map()) == 0:
-                # Nothing to wait on: an empty wait is a sleep
-                time.sleep(0 if ready > 0 else max(timeout, 0))
-                found = []
-            else:
-                found = sel.select(0 if ready > 0 else max(timeout, 0))
-            for key, _ in found:
-                if not key.data.ready:
-                    key.data.ready = True
-                    ready += 1
+        if len(socks) == 0:
+            # Nothing to wait on: an empty wait is a sleep
+            time.sleep(max(wait, 0))
+            found = ()
+        elif _POLL:
+            poller = select.poll()
+            for sock in socks:
+                poller.register(sock, select.POLLIN)
+            found = [fd for fd, _ in poller.poll(_wait_ms(wait))]
+        else:
+            found = [s.fileno() for s in select.select(socks, (), (), _wait_ms(wait) / 1000)[0]]
+        for c in conns:
+            if c is not None and c.sock is not None and not c.ready and \
+                    c.sock.fileno() in found:
+                c.ready = True
+                ready += 1
         rc = ready
     except (OSError, ValueError):
         rc = core.ERR

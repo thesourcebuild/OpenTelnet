@@ -45,6 +45,7 @@ static void otelnet_receive(otelnet_t *t);
 static bool otelnet_process_byte(otelnet_t *t, uint8_t byte, uint8_t *out);
 static bool otelnet_command(otelnet_t *t, uint8_t byte, uint8_t *out);
 static void otelnet_command_event(otelnet_t *t, uint8_t cmd);
+static void otelnet_warn_no_option(otelnet_t *t, otelnet_warning_t code);
 static void otelnet_sb_byte(otelnet_t *t, uint8_t byte);
 static void otelnet_sb_end(otelnet_t *t);
 static void otelnet_negotiation(otelnet_t *t, uint8_t verb, uint8_t opt);
@@ -55,6 +56,12 @@ static void otelnet_q_settled(otelnet_t *t, otelnet_slot_t *slot, bool local, bo
 static void otelnet_reply(otelnet_t *t, uint8_t verb, uint8_t opt);
 static int8_t otelnet_request(otelnet_t *t, uint8_t opt, bool local, bool on, bool decoder);
 static bool otelnet_is_data_ahead(const otelnet_t *t);
+static bool otelnet_sb_side_on(const otelnet_t *t, uint8_t q);
+static bool otelnet_sb_take(otelnet_t *t, otelnet_slot_t *slot, bool local);
+static void otelnet_tx_put(otelnet_msg_t *m, const uint8_t *buf, size_t len);
+static void otelnet_tx_send(otelnet_msg_t *m);
+static void otelnet_write_run(otelnet_msg_t *m, const uint8_t *buf, size_t len);
+static void otelnet_put_data(otelnet_msg_t *m, const uint8_t *buf, size_t len);
 
 /*=======================================================================================
  * Public Functions
@@ -199,39 +206,15 @@ int32_t otelnet_read_into(otelnet_t *t, uint8_t *buf, size_t n) {
 }
 
 int32_t otelnet_write(otelnet_t *t, const uint8_t *buf, size_t len) {
-  static const uint8_t iac_escaped[2] = {OTELNET_CMD_IAC, OTELNET_CMD_IAC};
-  static const uint8_t cr_nul[2] = {OTELNET_NVT_CR, OTELNET_NVT_NUL};
   int32_t rc = OTELNET_ERR;
 
   if (t != NULL && (buf != NULL || len == 0U) && !t->ended) {
-    size_t start = 0U;
-    bool ok = true;
+    otelnet_msg_t m;
 
-    for (size_t i = 0U; i < len && ok; i++) {
-      const uint8_t *escaped = NULL;
-
-      if (buf[i] == OTELNET_CMD_IAC) {
-        escaped = iac_escaped;
-      } else if (!t->bin_tx && buf[i] == OTELNET_NVT_CR &&
-                 (i + 1U >= len || buf[i + 1U] != OTELNET_NVT_LF)) {
-        escaped = cr_nul;
-      } else {
-        /* Sent as it is, with the bytes around it. */
-      }
-      if (escaped != NULL) {
-        if (i > start && t->io.send(t->io.ctx, &buf[start], i - start) < 0) {
-          ok = false;
-        }
-        if (ok && t->io.send(t->io.ctx, escaped, 2U) < 0) {
-          ok = false;
-        }
-        start = i + 1U;
-      }
-    }
-    if (ok && start < len && t->io.send(t->io.ctx, &buf[start], len - start) < 0) {
-      ok = false;
-    }
-    if (ok) {
+    otelnet_i_msg_begin(&m, t, false);
+    otelnet_put_data(&m, buf, len);
+    otelnet_tx_send(&m);
+    if (m.ok) {
       rc = (int32_t)len;
     }
   }
@@ -288,19 +271,15 @@ int8_t otelnet_send_command(otelnet_t *t, uint8_t cmd) {
 }
 
 int8_t otelnet_send_sb(otelnet_t *t, uint8_t option, const uint8_t *data, size_t len) {
-  static const uint8_t sb_start[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SB};
-  static const uint8_t sb_end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
   int8_t rc = OTELNET_ERR;
 
   if (t != NULL && (data != NULL || len == 0U) && !t->ended) {
     otelnet_msg_t m;
 
     otelnet_i_msg_begin(&m, t, false);
-    otelnet_i_msg_put(&m, sb_start, sizeof(sb_start));
-    otelnet_i_msg_put_escaped(&m, &option, 1U);
+    otelnet_i_msg_sb_begin(&m, option);
     otelnet_i_msg_put_escaped(&m, data, len);
-    otelnet_i_msg_put(&m, sb_end, sizeof(sb_end));
-    rc = otelnet_i_msg_end(&m);
+    rc = otelnet_i_msg_sb_end(&m);
   }
 
   return rc;
@@ -342,6 +321,18 @@ bool otelnet_remote_enabled(const otelnet_t *t, uint8_t opt) {
   return (slot != NULL) && ((slot->him & OTELNET_Q_STATE) == OTELNET_Q_YES);
 }
 
+bool otelnet_i_sb_local(otelnet_t *t, uint8_t opt) {
+  otelnet_slot_t *slot = otelnet_i_find(t, opt);
+
+  return (slot != NULL) && otelnet_sb_take(t, slot, true);
+}
+
+bool otelnet_i_sb_remote(otelnet_t *t, uint8_t opt) {
+  otelnet_slot_t *slot = otelnet_i_find(t, opt);
+
+  return (slot != NULL) && otelnet_sb_take(t, slot, false);
+}
+
 int8_t otelnet_send_timing_mark(otelnet_t *t) {
   int8_t rc = OTELNET_ERR;
 
@@ -364,6 +355,12 @@ int8_t otelnet_send_timing_mark(otelnet_t *t) {
 void otelnet_set_sb_give_up(otelnet_t *t, size_t n) {
   if (t != NULL) {
     t->give_up = (n > t->mem.sb_size) ? n : t->mem.sb_size;
+  }
+}
+
+void otelnet_set_sb_while_asked(otelnet_t *t, bool on) {
+  if (t != NULL) {
+    t->sb_while_asked = on;
   }
 }
 
@@ -414,6 +411,7 @@ void otelnet_i_warn(otelnet_t *t, otelnet_warning_t code, uint8_t option) {
   otelnet_i_event(&ev, OTELNET_EV_WARNING);
   ev.warning.code = (uint8_t)code;
   ev.warning.option = option;
+  ev.warning.has_option = true;
   otelnet_i_emit(t, &ev);
 }
 
@@ -424,9 +422,7 @@ void otelnet_i_msg_begin(otelnet_msg_t *m, otelnet_t *t, bool decoder) {
 }
 
 void otelnet_i_msg_put(otelnet_msg_t *m, const uint8_t *buf, size_t len) {
-  if (m->ok && len > 0U && m->t->io.send(m->t->io.ctx, buf, len) < 0) {
-    m->ok = false;
-  }
+  otelnet_tx_put(m, buf, len);
 }
 
 void otelnet_i_msg_put_escaped(otelnet_msg_t *m, const uint8_t *buf, size_t len) {
@@ -445,9 +441,28 @@ void otelnet_i_msg_put_escaped(otelnet_msg_t *m, const uint8_t *buf, size_t len)
   }
 }
 
+void otelnet_i_msg_put_byte(otelnet_msg_t *m, uint8_t byte) {
+  otelnet_i_msg_put_escaped(m, &byte, 1U);
+}
+
+void otelnet_i_msg_sb_begin(otelnet_msg_t *m, uint8_t opt) {
+  static const uint8_t sb_start[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SB};
+
+  otelnet_i_msg_put(m, sb_start, sizeof(sb_start));
+  otelnet_i_msg_put_byte(m, opt);
+}
+
+int8_t otelnet_i_msg_sb_end(otelnet_msg_t *m) {
+  static const uint8_t sb_end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
+
+  otelnet_i_msg_put(m, sb_end, sizeof(sb_end));
+  return otelnet_i_msg_end(m);
+}
+
 int8_t otelnet_i_msg_end(otelnet_msg_t *m) {
   int8_t rc = OTELNET_ERR;
 
+  otelnet_tx_send(m);
   if (m->ok && m->t->io.flush != NULL && m->t->io.flush(m->t->io.ctx) < 0) {
     m->ok = false;
   }
@@ -481,21 +496,40 @@ void otelnet_i_sb_none(otelnet_t *t, void *state, uint8_t *data, size_t len) {
 
 int8_t otelnet_i_send_sb(otelnet_t *t, uint8_t opt, uint8_t cmd, const uint8_t *body, size_t len,
                          bool decoder) {
-  static const uint8_t sb_start[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SB};
-  static const uint8_t sb_end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
   otelnet_msg_t m;
 
   otelnet_i_msg_begin(&m, t, decoder);
-  otelnet_i_msg_put(&m, sb_start, sizeof(sb_start));
-  otelnet_i_msg_put_escaped(&m, &opt, 1U);
-  otelnet_i_msg_put_escaped(&m, &cmd, 1U);
+  otelnet_i_msg_sb_begin(&m, opt);
+  otelnet_i_msg_put_byte(&m, cmd);
   otelnet_i_msg_put_escaped(&m, body, len);
-  otelnet_i_msg_put(&m, sb_end, sizeof(sb_end));
-  return otelnet_i_msg_end(&m);
+  return otelnet_i_msg_sb_end(&m);
 }
 
 int8_t otelnet_i_request(otelnet_t *t, uint8_t opt, bool local, bool on) {
   return otelnet_request(t, opt, local, on, true);
+}
+
+uint8_t otelnet_i_send_or_is(otelnet_t *t, uint8_t opt, const uint8_t *data, size_t len,
+                             size_t is_min) {
+  uint8_t what = OTELNET_I_SB_NONE;
+
+  if (len == 1U && data[0] == OTELNET_SB_SEND) {
+    if (otelnet_i_sb_local(t, opt)) {
+      what = OTELNET_I_SB_SEND;
+    } else {
+      otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, opt);
+    }
+  } else if (len >= 1U && len >= is_min && data[0] == OTELNET_SB_IS) {
+    if (otelnet_i_sb_remote(t, opt)) {
+      what = OTELNET_I_SB_IS;
+    } else {
+      otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, opt);
+    }
+  } else {
+    otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, opt);
+  }
+
+  return what;
 }
 
 void otelnet_i_text_event(otelnet_t *t, otelnet_event_type_t type, const uint8_t *text,
@@ -564,6 +598,90 @@ void otelnet_i_set_role(otelnet_t *t, uint8_t role) {
  * Private Functions
  *=======================================================================================*/
 
+/* Output -------------------------------------------------------------------------------*/
+
+/**
+ * @brief Gather bytes in the connection's output buffer, sending it each time it fills. A
+ *        message's sends so depend on its bytes alone, not on how it was put together.
+ */
+static void otelnet_tx_put(otelnet_msg_t *m, const uint8_t *buf, size_t len) {
+  otelnet_t *t = m->t;
+  size_t done = 0U;
+
+  while (m->ok && done < len) {
+    size_t room = OTELNET_MSG_BUF - t->tx_len;
+    size_t take = ((len - done) < room) ? (len - done) : room;
+
+    (void)memcpy(&t->tx[t->tx_len], &buf[done], take);
+    t->tx_len += take;
+    done += take;
+    if (t->tx_len == OTELNET_MSG_BUF) {
+      otelnet_tx_send(m);
+    }
+  }
+}
+
+/**
+ * @brief Send what the output buffer holds (one send) and empty it; after a failure it is
+ *        only emptied, so the next message starts clean.
+ */
+static void otelnet_tx_send(otelnet_msg_t *m) {
+  otelnet_t *t = m->t;
+
+  if (m->ok && t->tx_len > 0U && t->io.send(t->io.ctx, t->tx, t->tx_len) < 0) {
+    m->ok = false;
+  }
+  t->tx_len = 0U;
+}
+
+/**
+ * @brief One stretch of otelnet_write()'s data with nothing to escape in it. A short one is
+ *        gathered in the buffer. One of @c OTELNET_MSG_BUF bytes or more is sent straight
+ *        from the caller's buffer, after what is gathered: copying it would only cut a long
+ *        write into many buffer-sized sends.
+ */
+static void otelnet_write_run(otelnet_msg_t *m, const uint8_t *buf, size_t len) {
+  if (len >= OTELNET_MSG_BUF) {
+    otelnet_tx_send(m);
+    if (m->ok && m->t->io.send(m->t->io.ctx, buf, len) < 0) {
+      m->ok = false;
+    }
+  } else {
+    otelnet_tx_put(m, buf, len);
+  }
+}
+
+/**
+ * @brief Data into a message: 0xFF doubled, and while our BINARY is off a CR that no LF
+ *        follows within @p buf as CR NUL (RFC 854). otelnet_write() and the AYT answer.
+ */
+static void otelnet_put_data(otelnet_msg_t *m, const uint8_t *buf, size_t len) {
+  static const uint8_t iac_escaped[2] = {OTELNET_CMD_IAC, OTELNET_CMD_IAC};
+  static const uint8_t cr_nul[2] = {OTELNET_NVT_CR, OTELNET_NVT_NUL};
+  size_t start = 0U;
+
+  for (size_t i = 0U; i < len && m->ok; i++) {
+    const uint8_t *escaped = NULL;
+
+    if (buf[i] == OTELNET_CMD_IAC) {
+      escaped = iac_escaped;
+    } else if (!m->t->bin_tx && buf[i] == OTELNET_NVT_CR &&
+               (i + 1U >= len || buf[i + 1U] != OTELNET_NVT_LF)) {
+      escaped = cr_nul;
+    } else {
+      /* Sent as it is, with the bytes around it. */
+    }
+    if (escaped != NULL) {
+      otelnet_write_run(m, &buf[start], i - start);
+      otelnet_tx_put(m, escaped, 2U);
+      start = i + 1U;
+    }
+  }
+  if (start < len) {
+    otelnet_write_run(m, &buf[start], len - start);
+  }
+}
+
 /* Input --------------------------------------------------------------------------------*/
 
 /**
@@ -617,6 +735,36 @@ static bool otelnet_is_data_ahead(const otelnet_t *t) {
 }
 
 /**
+ * @brief Whether a side in Q state @p q counts as on for a subnegotiation received: YES,
+ *        or, with otelnet_set_sb_while_asked(), WANTYES with an empty queue.
+ */
+static bool otelnet_sb_side_on(const otelnet_t *t, uint8_t q) {
+  uint8_t state = (uint8_t)(q & OTELNET_Q_STATE);
+
+  return (state == OTELNET_Q_YES) ||
+         (t->sb_while_asked && state == OTELNET_Q_WANTYES && (q & OTELNET_Q_OPPOSITE) == 0U);
+}
+
+/**
+ * @brief Whether one side takes a subnegotiation received (otelnet_i_sb_local()), starting
+ *        an asked-for side for the option's code the first time.
+ */
+static bool otelnet_sb_take(otelnet_t *t, otelnet_slot_t *slot, bool local) {
+  uint8_t *side = local ? &slot->us : &slot->him;
+  bool on = otelnet_sb_side_on(t, *side);
+
+  if (on && (*side & OTELNET_Q_STARTED) == 0U) {
+    /* Asked for, not yet on: a side that is on was started as it turned on. */
+    *side = (uint8_t)(*side | OTELNET_Q_STARTED);
+    if (slot->option->on_change != NULL) {
+      slot->option->on_change(t, slot->state, local, true);
+    }
+  }
+
+  return on;
+}
+
+/**
  * @brief One raw byte through the parser.
  *
  * @param[out] out  Receives the data byte, when there is one.
@@ -666,7 +814,11 @@ static bool otelnet_process_byte(otelnet_t *t, uint8_t byte, uint8_t *out) {
     } else {
       /* IAC <command> inside SB: the block was never ended. It is dropped, and the
        * command is handled here, as after any IAC (never by feeding the byte again). */
-      otelnet_i_warn(t, OTELNET_WARN_SB_CUT, (t->sb_len > 0U) ? t->mem.sb[0] : 0U);
+      if (t->sb_len > 0U) {
+        otelnet_i_warn(t, OTELNET_WARN_SB_CUT, t->mem.sb[0]);
+      } else {
+        otelnet_warn_no_option(t, OTELNET_WARN_SB_CUT);
+      }
       stored = otelnet_command(t, byte, out);
     }
     break;
@@ -715,8 +867,13 @@ static bool otelnet_command(otelnet_t *t, uint8_t byte, uint8_t *out) {
     if (t->ayt == NULL) {
       otelnet_command_event(t, byte);
     } else if (!t->ayt_done) {
+      /* The answer is data: escaped like otelnet_write()'s, then flushed. */
+      otelnet_msg_t m;
+
       t->ayt_done = true;
-      (void)otelnet_i_send_message(t, t->ayt, t->ayt_len, true);
+      otelnet_i_msg_begin(&m, t, true);
+      otelnet_put_data(&m, t->ayt, t->ayt_len);
+      (void)otelnet_i_msg_end(&m);
     } else {
       /* One answer per decoding call: one is all the evidence RFC 854 asks for. */
     }
@@ -750,10 +907,10 @@ static bool otelnet_command(otelnet_t *t, uint8_t byte, uint8_t *out) {
     break;
   case OTELNET_CMD_SE:
     /* An SE outside a block (the end of one given up, say). */
-    otelnet_i_warn(t, OTELNET_WARN_OUT_OF_TURN, 0U);
+    otelnet_warn_no_option(t, OTELNET_WARN_OUT_OF_TURN);
     break;
   default:
-    otelnet_i_warn(t, OTELNET_WARN_UNKNOWN_COMMAND, 0U);
+    otelnet_warn_no_option(t, OTELNET_WARN_UNKNOWN_COMMAND);
     break;
   }
 
@@ -769,11 +926,20 @@ static void otelnet_command_event(otelnet_t *t, uint8_t cmd) {
   otelnet_i_emit(t, &ev);
 }
 
+/** @brief Raise @c OTELNET_EV_WARNING about no option (a stray command, an empty block). */
+static void otelnet_warn_no_option(otelnet_t *t, otelnet_warning_t code) {
+  otelnet_event_t ev;
+
+  otelnet_i_event(&ev, OTELNET_EV_WARNING);
+  ev.warning.code = (uint8_t)code;
+  otelnet_i_emit(t, &ev);
+}
+
 /* Subnegotiation -----------------------------------------------------------------------*/
 
 /**
  * @brief Take one byte of a block (the option byte first). Past give_up, the byte that
- *        crosses it is swallowed and the block is given up: the rest is data (0.8.0).
+ *        crosses it is swallowed and the block is given up: the rest is data.
  */
 static void otelnet_sb_byte(otelnet_t *t, uint8_t byte) {
   t->sb_count++;
@@ -792,7 +958,7 @@ static void otelnet_sb_byte(otelnet_t *t, uint8_t byte) {
 /** @brief A complete block (IAC SE): to its option's code, or raw to the handler. */
 static void otelnet_sb_end(otelnet_t *t) {
   if (t->sb_len == 0U) {
-    otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, 0U);
+    otelnet_warn_no_option(t, OTELNET_WARN_SB_MALFORMED);
   } else if (t->sb_overflow) {
     otelnet_i_warn(t, OTELNET_WARN_SB_TOO_LONG, t->mem.sb[0]);
   } else {
@@ -803,8 +969,9 @@ static void otelnet_sb_end(otelnet_t *t) {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, opt);
     } else if (slot->option->on_sb != NULL) {
       slot->option->on_sb(t, slot->state, &t->mem.sb[1], t->sb_len - 1U);
-    } else if ((slot->us & OTELNET_Q_STATE) == OTELNET_Q_YES ||
-               (slot->him & OTELNET_Q_STATE) == OTELNET_Q_YES) {
+    } else if (otelnet_sb_side_on(t, slot->us) || otelnet_sb_side_on(t, slot->him)) {
+      /* An application's own option: no option code to start, and the application applies
+       * the direction rule (with this setting, a side it asked for counts too). */
       otelnet_event_t ev;
 
       otelnet_i_event(&ev, OTELNET_EV_SB);
@@ -939,14 +1106,15 @@ static void otelnet_q_received(otelnet_t *t, otelnet_slot_t *slot, bool local, b
 }
 
 /**
- * @brief Set one side's state (the queue bit cleared, the reported bit kept), and keep the
- *        BINARY flags in step: our output is binary while our side is on; input stays
- *        binary until the peer's WONT arrives (RFC 856).
+ * @brief Set one side's state (the queue bit cleared, the started and reported bits kept),
+ *        and keep the BINARY flags in step: our output is binary while our side is on; input
+ *        stays binary until the peer's WONT arrives (RFC 856).
  */
 static void otelnet_q_set(otelnet_t *t, otelnet_slot_t *slot, bool local, uint8_t q) {
   uint8_t *side = local ? &slot->us : &slot->him;
 
-  *side = (uint8_t)((*side & OTELNET_Q_REPORTED) | (q & (OTELNET_Q_STATE | OTELNET_Q_OPPOSITE)));
+  *side = (uint8_t)((*side & (OTELNET_Q_STARTED | OTELNET_Q_REPORTED)) |
+                    (q & (OTELNET_Q_STATE | OTELNET_Q_OPPOSITE)));
   if (slot->option->code == OTELNET_OPT_BINARY) {
     uint8_t state = (uint8_t)(*side & OTELNET_Q_STATE);
 
@@ -959,21 +1127,21 @@ static void otelnet_q_set(otelnet_t *t, otelnet_slot_t *slot, bool local, uint8_
 }
 
 /**
- * @brief A side's state settled on YES or NO: tell the option's code and the handler when
- *        it changed from what they were last told, or when our request was refused.
+ * @brief A side's state settled on YES or NO: tell the option's code and the handler, each
+ *        when it changed from what they were last told (the option's code may have been told
+ *        "on" already, by otelnet_sb_take()), and the handler when our request was refused.
  */
 static void otelnet_q_settled(otelnet_t *t, otelnet_slot_t *slot, bool local, bool refused) {
   uint8_t *side = local ? &slot->us : &slot->him;
   bool on = ((*side & OTELNET_Q_STATE) == OTELNET_Q_YES);
+  bool started = ((*side & OTELNET_Q_STARTED) != 0U);
   bool reported = ((*side & OTELNET_Q_REPORTED) != 0U);
 
-  if (on != reported) {
-    /* Clearing REPORTED keeps the state and the queue bit, the side's other bits. */
-    *side = on ? (uint8_t)(*side | OTELNET_Q_REPORTED)
-               : (uint8_t)(*side & (OTELNET_Q_STATE | OTELNET_Q_OPPOSITE));
-    if (slot->option->on_change != NULL) {
-      slot->option->on_change(t, slot->state, local, on);
-    }
+  /* Both are told now: the state and the queue bit stay. */
+  *side = (uint8_t)((*side & (OTELNET_Q_STATE | OTELNET_Q_OPPOSITE)) |
+                    (on ? (OTELNET_Q_STARTED | OTELNET_Q_REPORTED) : 0U));
+  if (on != started && slot->option->on_change != NULL) {
+    slot->option->on_change(t, slot->state, local, on);
   }
   if ((on != reported || refused) && !t->ended) {
     otelnet_event_t ev;

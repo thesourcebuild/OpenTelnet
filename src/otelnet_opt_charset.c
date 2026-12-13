@@ -59,9 +59,6 @@ const otelnet_option_t otelnet_opt_charset = {
  *=======================================================================================*/
 
 int8_t otelnet_charset_request(otelnet_t *t) {
-  static const uint8_t start[4] = {OTELNET_CMD_IAC, OTELNET_CMD_SB, OTELNET_OPT_CHARSET,
-                                   OTELNET_CHARSET_REQUEST};
-  static const uint8_t end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
   static const uint8_t sep = OTELNET_CHARSET_SEP;
   int8_t rc = OTELNET_ERR;
   const otelnet_slot_t *slot = otelnet_i_find(t, OTELNET_OPT_CHARSET);
@@ -73,13 +70,13 @@ int8_t otelnet_charset_request(otelnet_t *t) {
       otelnet_msg_t m;
 
       otelnet_i_msg_begin(&m, t, false);
-      otelnet_i_msg_put(&m, start, sizeof(start));
+      otelnet_i_msg_sb_begin(&m, OTELNET_OPT_CHARSET);
+      otelnet_i_msg_put_byte(&m, OTELNET_CHARSET_REQUEST);
       for (size_t i = 0U; i < cs->count; i++) {
         otelnet_i_msg_put(&m, &sep, 1U);
         otelnet_i_msg_put_escaped(&m, (const uint8_t *)cs->names[i], strlen(cs->names[i]));
       }
-      otelnet_i_msg_put(&m, end, sizeof(end));
-      rc = otelnet_i_msg_end(&m);
+      rc = otelnet_i_msg_sb_end(&m);
       if (rc == OTELNET_OK) {
         cs->requested = true;
       }
@@ -108,12 +105,13 @@ static void otelnet_charset_on_change(otelnet_t *t, void *state, bool local, boo
 static void otelnet_charset_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t len) {
   otelnet_charset_t *cs = (otelnet_charset_t *)state;
   uint8_t cmd = (len > 0U) ? data[0] : 0U;
-  /* Our request waits for its answer: only while our side is on. */
+  /* Our request waits for its answer: only while our side is on. A request needs our side
+   * on, so a side only asked for (otelnet_set_sb_while_asked()) never has one waiting. */
   bool waiting = otelnet_local_enabled(t, OTELNET_OPT_CHARSET) && cs->requested;
 
   switch (cmd) {
   case OTELNET_CHARSET_REQUEST:
-    if (otelnet_remote_enabled(t, OTELNET_OPT_CHARSET)) {
+    if (otelnet_i_sb_remote(t, OTELNET_OPT_CHARSET)) {
       otelnet_charset_answer(t, cs, &data[1], len - 1U);
     } else {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_CHARSET);
@@ -123,9 +121,10 @@ static void otelnet_charset_on_sb(otelnet_t *t, void *state, uint8_t *data, size
     if (!waiting) {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_CHARSET);
     } else if (len < 2U || !otelnet_charset_ours(cs, &data[1], len - 1U)) {
-      /* Not one we asked for: the request is over, with nothing agreed. */
-      cs->requested = false;
+      /* Not one we asked for: malformed, and the request is over with nothing agreed, so
+       * the handler hears of it as of a refusal. */
       otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_CHARSET);
+      otelnet_charset_done(t, cs);
     } else {
       cs->requested = false;
       otelnet_i_text_event(t, OTELNET_EV_CHARSET, &data[1], len - 1U);

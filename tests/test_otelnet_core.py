@@ -83,6 +83,44 @@ def test_send_failure_is_reported():
     assert c.t.send_command(op.CMD_NOP) == core.ERR
 
 
+def test_output_is_gathered():
+    c = Case(kind="bare")
+    # A message: one send, not one per piece
+    assert c.t.send_sb(200, b"abc") == core.OK
+    assert c.fake.sends == 1
+    assert c.sent() == bytes((IAC, SB, 200)) + b"abc" + bytes((IAC, SE))
+    # 100 x 0xFF: 200 bytes to send, a full buffer and the rest
+    c.fake.sends = 0
+    assert c.t.write(b"\xff" * 100) == 100
+    assert c.fake.sends == 2
+    assert c.sent() == b"\xff" * 200
+    # A long stretch with nothing to escape: one send, straight from the caller's data
+    c.fake.sends = 0
+    assert c.t.write(b"x" * 300) == 300
+    assert c.fake.sends == 1
+    assert c.sent() == b"x" * 300
+    # What is gathered goes first, then the long stretch
+    c.fake.sends = 0
+    assert c.t.write(b"a\xff" + b"x" * 200) == 202
+    assert c.fake.sends == 2
+    assert c.sent() == b"a\xff\xff" + b"x" * 200
+    # A message longer than the buffer: a full buffer and the rest
+    c.fake.sends = 0
+    assert c.t.send_sb(200, b"x" * 200) == core.OK
+    assert c.fake.sends == 2
+    assert c.sent() == bytes((IAC, SB, 200)) + b"x" * 200 + bytes((IAC, SE))
+    # A send that fails leaves nothing gathered for the next message
+    c.fake.sends = 0
+    c.fake.fail_send_at = 2
+    assert c.t.send_sb(200, b"x" * 200) == core.ERR
+    c.fake.fail_send_at = 0
+    c.fake.sends = 0
+    c.sent()
+    assert c.t.send_command(op.CMD_NOP) == core.OK
+    assert c.fake.sends == 1
+    assert c.sent() == bytes((IAC, op.CMD_NOP))
+
+
 def test_decoder_send_failure_ends():
     c = Case()
     c.fake.fail_send_at = 1
@@ -262,7 +300,7 @@ def random_byte(rng):
 
 # The digest of test_random_streams: C gives the same (tests/test_otelnet_core.c). A change
 # to the protocol changes it in both; a difference between the two is a twin out of step.
-RANDOM_DIGEST = 0xB54D7B5B
+RANDOM_DIGEST = 0x95BE3F23
 
 
 def fnv1a(h, data):
@@ -413,7 +451,7 @@ def random_option_byte(rng):
     return b
 
 
-RANDOM_ALL_DIGEST = 0x4025EB3B
+RANDOM_ALL_DIGEST = 0xD8348FC4
 
 
 def test_random_all_options():
@@ -439,6 +477,60 @@ def test_random_all_options():
         assert rc >= 0
         assert not c.t.pending()
     assert digest == RANDOM_ALL_DIGEST, "digest 0x%08X" % digest
+
+
+# ── Options' state ───────────────────────────────────────────────────────────
+
+def test_environ_swap_is_the_old_options_alone():
+    c = Case(kind="bare")
+    # One state for both, though each should have its own
+    env = opt_environ.State([opt_environ.Var(op.ENV_VAR, b"USER", b"joe")])
+    assert c.t.use(opt_environ.new_option, env, core.POLICY_LOCAL) == core.OK
+    assert c.t.use(opt_environ.old_option, env, core.POLICY_LOCAL) == core.OK
+    c.decode(bytes((IAC, DO, op.OPT_NEW_ENVIRON, IAC, DO, op.OPT_ENVIRON)))
+    assert c.sent() == bytes((IAC, WILL, op.OPT_NEW_ENVIRON, IAC, WILL, op.OPT_ENVIRON))
+    # A server that swaps VAR and VALUE (RFC 1571) asks with the old ENVIRON...
+    c.decode(bytes((IAC, SB, op.OPT_ENVIRON, 1, 1)) + b"USER" + bytes((IAC, SE)))
+    assert c.sent() == bytes((IAC, SB, op.OPT_ENVIRON, 0, 1)) + b"USER\x00joe" + bytes((IAC, SE))
+    # ...and NEW-ENVIRON, whose codes never swap, is still answered with RFC 1572's
+    c.decode(bytes((IAC, SB, op.OPT_NEW_ENVIRON, 1, IAC, SE)))
+    assert c.sent() == \
+        bytes((IAC, SB, op.OPT_NEW_ENVIRON, 0, 0)) + b"USER\x01joe" + bytes((IAC, SE))
+
+
+# ── Python alone: values C's types can't hold ───────────────────────────────
+
+def test_python_values_outside_a_byte_are_refused():
+    # A byte the C takes as uint8_t: outside 0..255 the Python twin refuses it, never raises
+    c = Case(kind="bare", sb_size=128)
+    assert c.t.send_sb(256, b"x") == core.ERR
+    assert c.t.send_sb(-1, b"x") == core.ERR
+    assert c.sent() == b""
+    assert c.t.use(opt_linemode.option, opt_linemode.State(), core.POLICY_LOCAL) == core.OK
+    c.decode(bytes((IAC, DO, op.OPT_LINEMODE)))
+    # A forward mask with every bit set (each 0xFF doubled inside the block)
+    c.decode(bytes((IAC, SB, op.OPT_LINEMODE, DO, op.LM_FORWARDMASK)) + b"\xff\xff" * 32 +
+             bytes((IAC, SE)))
+    c.sent()
+    assert opt_linemode.forwards(c.t, 65)
+    assert not opt_linemode.forwards(c.t, -1)  # not the mask's last bit (character 255)
+    assert not opt_linemode.forwards(c.t, 256)
+    assert opt_linemode.set_slc(c.t, op.SLC_EC, op.SLC_VALUE, 256) == core.ERR
+    assert opt_linemode.set_slc(c.t, op.SLC_EC, op.SLC_VALUE, 0x7F) == core.OK
+    cli = Case(kind="client")
+    assert cli.cli.send_key(256) == core.ERR
+    assert cli.cli.send_key(-1) == core.ERR
+    assert cli.sent() == b""
+    srv = Case()
+    srv.srv.map_ec_el(0x108, -1)  # taken as bytes, as C's uint8_t parameters take them
+    assert srv.decode(bytes((IAC, op.CMD_EC, IAC, op.CMD_EL))) == b"\x08\xff"
+    # A table of special characters that isn't SLC_COUNT long fails at once, not mid-negotiation
+    try:
+        opt_linemode.State(slc=[(0, 0)] * 3)
+        raised = False
+    except ValueError:
+        raised = True
+    assert raised
 
 
 if __name__ == "__main__":

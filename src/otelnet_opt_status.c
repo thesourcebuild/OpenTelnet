@@ -59,7 +59,7 @@ int8_t otelnet_status_request(otelnet_t *t) {
 static void otelnet_status_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t len) {
   (void)state;
   if (len == 1U && data[0] == OTELNET_SB_SEND) {
-    if (!otelnet_local_enabled(t, OTELNET_OPT_STATUS)) {
+    if (!otelnet_i_sb_local(t, OTELNET_OPT_STATUS)) {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_STATUS);
     } else if (otelnet_i_status_due(t)) {
       otelnet_status_send_is(t);
@@ -69,7 +69,7 @@ static void otelnet_status_on_sb(otelnet_t *t, void *state, uint8_t *data, size_
   } else if (len >= 1U && data[0] == OTELNET_SB_IS) {
     uint16_t count = 0U;
 
-    if (!otelnet_remote_enabled(t, OTELNET_OPT_STATUS)) {
+    if (!otelnet_i_sb_remote(t, OTELNET_OPT_STATUS)) {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_STATUS);
     } else if (!otelnet_status_valid(&data[1], len - 1U, &count)) {
       otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_STATUS);
@@ -83,15 +83,13 @@ static void otelnet_status_on_sb(otelnet_t *t, void *state, uint8_t *data, size_
 
 /** @brief IAC SB STATUS IS {WILL x | DO x} IAC SE, from the decoder. */
 static void otelnet_status_send_is(otelnet_t *t) {
-  static const uint8_t start[4] = {OTELNET_CMD_IAC, OTELNET_CMD_SB, OTELNET_OPT_STATUS,
-                                   OTELNET_SB_IS};
-  static const uint8_t end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
   static const uint8_t will = OTELNET_CMD_WILL;
   static const uint8_t do_verb = OTELNET_CMD_DO;
   otelnet_msg_t m;
 
   otelnet_i_msg_begin(&m, t, true);
-  otelnet_i_msg_put(&m, start, sizeof(start));
+  otelnet_i_msg_sb_begin(&m, OTELNET_OPT_STATUS);
+  otelnet_i_msg_put_byte(&m, OTELNET_SB_IS);
   for (size_t i = 0U; i < t->slots_used; i++) {
     const otelnet_slot_t *slot = &t->mem.slots[i];
 
@@ -104,8 +102,7 @@ static void otelnet_status_send_is(otelnet_t *t) {
       otelnet_status_put_code(&m, slot->option->code);
     }
   }
-  otelnet_i_msg_put(&m, end, sizeof(end));
-  (void)otelnet_i_msg_end(&m);
+  (void)otelnet_i_msg_sb_end(&m);
 }
 
 /** @brief An option code in an IS: 255 is doubled as any SB byte is, and 240 (SE) too. */

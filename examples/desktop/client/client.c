@@ -8,8 +8,10 @@
  * window size goes to the server (NAWS), and again on each resize; $TERM is the terminal type,
  * $USER (Windows: %USERNAME%) the USER variable. Ctrl-] opens the telnet> prompt.
  *
- *     otelnet_example_client host [port] [-c] [-v]
+ *     otelnet_example_client host [port] [-a] [-c] [-v]
  *       port  2323 when left out
+ *       -a    take a subnegotiation for an option offered but not yet agreed, as BSD telnet
+ *             does (servers that send SEND without answering WILL, such as telnetlib3's)
  *       -c    offer COM-PORT (to an RFC 2217 access server such as the bridges)
  *       -v    show every event
  *
@@ -109,7 +111,9 @@ int main(int argc, char *argv[]) {
 
   (void)memset(&config, 0, sizeof(config));
   for (int i = 1; i < argc && args_ok; i++) {
-    if (strcmp(argv[i], "-c") == 0) {
+    if (strcmp(argv[i], "-a") == 0) {
+      config.sb_while_asked = true;
+    } else if (strcmp(argv[i], "-c") == 0) {
       config.comport = true;
     } else if (strcmp(argv[i], "-v") == 0) {
       config.verbose = true;
@@ -120,7 +124,7 @@ int main(int argc, char *argv[]) {
     }
   }
   if (!args_ok || host == NULL) {
-    (void)fprintf(stderr, "Usage: %s host [port] [-c] [-v]\n", argv[0]);
+    (void)fprintf(stderr, "Usage: %s host [port] [-a] [-c] [-v]\n", argv[0]);
   } else if (otelnet_socket_connect(&conn, host, port, CONNECT_TIMEOUT_MS) != OTELNET_OK) {
     (void)fprintf(stderr, "Could not connect to %s port %u\n", host, (unsigned)port);
   } else if (!console_open(&s_console)) {

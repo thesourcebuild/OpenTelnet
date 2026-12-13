@@ -3,7 +3,9 @@
  * @brief The NEW-ENVIRON option (RFC 1572), and the old ENVIRON option (RFC 1408) it
  *        replaced, with RFC 1571's rules for peers that swap VAR and VALUE.
  *
- * Both options share this code and its state; @c opt names which one a call is for.
+ * Both options share this code; @c opt names which one a call is for. Each needs a state of
+ * its own (the two may share @c vars): an IS sent for one doesn't open INFO for the other,
+ * and RFC 1571's swapped VAR and VALUE are the old ENVIRON's alone.
  *
  * - **The peer's side** (a server, the sender of DO): as soon as the peer's side turns on,
  *   SEND goes out asking for everything (no list; the old ENVIRON only while the peer's

@@ -1,7 +1,9 @@
 """
 The NEW-ENVIRON option (RFC 1572), and the old ENVIRON option (RFC 1408) it replaced, with
 RFC 1571's rules for peers that swap VAR and VALUE. The twin of src/otelnet_opt_environ.c:
-both options share this code and its State; ``opt`` names which one a call is for.
+both options share this code; ``opt`` names which one a call is for. Each needs a State of
+its own (the two may share vars): an IS sent for one doesn't open INFO for the other, and
+RFC 1571's swapped VAR and VALUE are the old ENVIRON's alone.
 
 - The peer's side (a server): as soon as the peer's side turns on, SEND goes out asking for
   everything (the old ENVIRON only while the peer's NEW-ENVIRON is off). request() asks for
@@ -212,14 +214,15 @@ def _put_all(msg, env, kind, reversed):
 
 
 def _answer(t, opt, env, data):
-    reversed = env.reversed
+    reversed = opt == op.OPT_ENVIRON and env.reversed
     if opt == op.OPT_ENVIRON and _has_value_code(data):
         reversed = True
     ok, _ = _valid(data, reversed, True)
     if not ok:
         t._warn(core.WARN_SB_MALFORMED, opt)
     else:
-        env.reversed = reversed
+        if opt == op.OPT_ENVIRON:
+            env.reversed = reversed
         body = bytearray()
         if len(data) == 0:
             _put_all(body, env, None, reversed)
@@ -277,7 +280,8 @@ def _receive(t, opt, env, cmd, data):
 def _on_change_for(opt):
     def on_change(t, state, local, on):
         if on and state is not None:
-            state.reversed = False
+            if opt == op.OPT_ENVIRON:
+                state.reversed = False
             if local:
                 state.is_sent = False
         if not local and on and \
@@ -289,12 +293,12 @@ def _on_change_for(opt):
 def _on_sb_for(opt):
     def on_sb(t, state, data):
         if len(data) >= 1 and data[0] == op.SB_SEND:
-            if t.local_enabled(opt):
+            if t._sb_local(opt):
                 _answer(t, opt, state, data[1:])
             else:
                 t._warn(core.WARN_SB_NOT_ON, opt)
         elif len(data) >= 1 and data[0] in (op.SB_IS, op.SB_INFO):
-            if t.remote_enabled(opt):
+            if t._sb_remote(opt):
                 _receive(t, opt, state, data[0], data[1:])
             else:
                 t._warn(core.WARN_SB_NOT_ON, opt)
@@ -317,7 +321,7 @@ def request(t, opt, vars=()):
     slot = t._find(opt)
     if slot is not None and opt in (op.OPT_NEW_ENVIRON, op.OPT_ENVIRON) and not t.ended and \
             t.remote_enabled(opt):
-        reversed = slot.state is not None and slot.state.reversed
+        reversed = opt == op.OPT_ENVIRON and slot.state is not None and slot.state.reversed
         body = bytearray()
         for var in vars:
             body.append(_swap(_kind(var), reversed))
@@ -333,6 +337,6 @@ def info(t, opt, var):
     if slot is not None and opt in (op.OPT_NEW_ENVIRON, op.OPT_ENVIRON) and var is not None \
             and not t.ended and t.local_enabled(opt) and slot.state.is_sent:
         body = bytearray()
-        _put_var(body, var, slot.state.reversed)
+        _put_var(body, var, opt == op.OPT_ENVIRON and slot.state.reversed)
         rc = _send(t, opt, op.SB_INFO, body, False)
     return rc

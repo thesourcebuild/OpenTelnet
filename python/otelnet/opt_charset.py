@@ -87,10 +87,11 @@ def _on_change(t, state, local, on):
 def _on_sb(t, state, data):
     cs = state
     cmd = data[0] if len(data) > 0 else 0
-    # Our request waits for its answer: only while our side is on (which has a state).
+    # Our request waits for its answer: only while our side is on (which has a state). A
+    # request needs our side on, so a side only asked for (set_sb_while_asked()) never has one.
     waiting = t.local_enabled(op.OPT_CHARSET) and cs.requested
     if cmd == op.CHARSET_REQUEST:
-        if t.remote_enabled(op.OPT_CHARSET):
+        if t._sb_remote(op.OPT_CHARSET):
             _answer(t, cs, data[1:])
         else:
             t._warn(core.WARN_SB_NOT_ON, op.OPT_CHARSET)
@@ -98,8 +99,10 @@ def _on_sb(t, state, data):
         if not waiting:
             t._warn(core.WARN_SB_NOT_ON, op.OPT_CHARSET)
         elif len(data) < 2 or not _ours(cs, bytes(data[1:])):
-            cs.requested = False
+            # Not one we asked for: malformed, and the request is over with nothing agreed,
+            # so the handler hears of it as of a refusal
             t._warn(core.WARN_SB_MALFORMED, op.OPT_CHARSET)
+            _done(t, cs)
         else:
             cs.requested = False
             t._text_event(core.EV_CHARSET, data[1:])

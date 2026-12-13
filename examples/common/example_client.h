@@ -58,6 +58,10 @@ typedef struct {
   uint32_t speed;     /**< Line speed (TSPEED), bits per second; 0: TSPEED isn't offered. */
   bool comport;       /**< Offer COM-PORT (to an RFC 2217 access server). */
   bool verbose;       /**< Show every event; otherwise only the answers to commands. */
+  /** Take a subnegotiation for an option offered but not yet agreed
+   *  (otelnet_set_sb_while_asked()), for servers that send SEND without answering our WILL,
+   *  such as telnetlib3's. */
+  bool sb_while_asked;
 } example_client_config_t;
 
 /** @brief One client session: the connection, its memory, its options. */

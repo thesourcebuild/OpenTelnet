@@ -123,6 +123,7 @@ int8_t example_client_start(example_client_t *c, const otelnet_io_t *io,
       if (ok && config->comport) {
         ok = (otelnet_use(t, &otelnet_opt_comport, NULL, OTELNET_POLICY_LOCAL) == OTELNET_OK);
       }
+      otelnet_set_sb_while_asked(t, config->sb_while_asked);
       otelnet_set_handler(t, client_on_event, c);
       ok = ok && (otelnet_client_negotiate(&c->cli) == OTELNET_OK);
       rc = ok ? OTELNET_OK : OTELNET_ERR;
@@ -143,6 +144,7 @@ int8_t example_client_poll(example_client_t *c) {
   int8_t rc = OTELNET_ERR;
 
   if (c != NULL && !c->over) {
+    example_log_poll(&c->log);
     client_output(c);
     if (!c->over) {
       int32_t k = c->console.read_key(c->console.ctx);

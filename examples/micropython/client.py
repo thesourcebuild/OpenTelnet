@@ -25,6 +25,9 @@ KEY_POLL_MS = 20       # how long the loop waits on the host before it looks at 
 TERM = b"VT100"        # what a serial terminal program usually is
 WIDTH = 80             # a serial console can't report its size: the usual one
 HEIGHT = 24
+# Take a subnegotiation for an option offered but not yet agreed, as BSD telnet does: for
+# hosts that send SEND without answering our WILL, such as telnetlib3's server.
+SB_WHILE_ASKED = False
 
 
 class Console:
@@ -60,7 +63,7 @@ def main():
         client = Client(conn.recv, conn.send, console.read_key, console.write, time.ticks_ms,
                         time.ticks_diff)
         conn.attach(client.cli.t)
-        if client.start(TERM, None, WIDTH, HEIGHT) == core.OK:
+        if client.start(TERM, None, WIDTH, HEIGHT, sb_while_asked=SB_WHILE_ASKED) == core.OK:
             while conn.wait(KEY_POLL_MS) >= 0 and client.poll() == core.OK:
                 pass  # the session moves bytes both ways
         conn.close()

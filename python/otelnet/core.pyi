@@ -11,6 +11,7 @@ ROLE_NONE: int
 ROLE_SERVER: int
 ROLE_CLIENT: int
 SB_GIVE_UP_DEFAULT: int
+MSG_BUF: int
 OFFER_MAX: int
 
 EV_NONE: int
@@ -46,6 +47,7 @@ Q_YES: int
 Q_WANTNO: int
 Q_WANTYES: int
 Q_STATE: int
+Q_STARTED: int
 Q_REPORTED: int
 Q_OPPOSITE: int
 
@@ -92,6 +94,7 @@ class Event:
     sb_data: bytes
     warning_code: int
     warning_option: int
+    warning_has_option: bool
     def __init__(self, type: int) -> None: ...
 
 OnChange = Callable[["Telnet", object, bool, bool], object]
@@ -152,6 +155,7 @@ class Telnet:
     def use(self, option: Option, state: object = ..., policy: int = ...) -> int: ...
     def set_handler(self, fn: Handler | None) -> None: ...
     def set_sb_give_up(self, n: int) -> None: ...
+    def set_sb_while_asked(self, on: bool) -> None: ...
     def available(self) -> int: ...
     def read(self) -> int: ...
     def read_into(self, buf: bytearray | memoryview) -> int: ...

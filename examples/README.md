@@ -34,15 +34,19 @@ the peer with non-printable bytes as `\xNN`, and at most one warning line per se
 ```sh
 cmake -S . -B build && cmake --build build
 build/examples/desktop/otelnet_example_server [port]          # 2323 by default
-build/examples/desktop/otelnet_example_client host [port] [-c] [-v]
+build/examples/desktop/otelnet_example_client host [port] [-a] [-c] [-v]
 ```
 
-**CPython**: `python examples/cpython/server.py [port]`, `client.py host [port] [-c] [-v]`.
+**CPython**: `python examples/cpython/server.py [port]`, `client.py host [port] [-a] [-c] [-v]`.
+
+The clients' `-c` offers COM-PORT, `-v` shows every event, and `-a` takes a subnegotiation
+for an option offered but not yet agreed, as BSD telnet does (`otelnet_set_sb_while_asked()`):
+for servers that send SEND without answering the client's WILL, such as telnetlib3's.
 
 **Boards** need your WiFi network: copy `wifi_credentials.example.h` (MicroPython:
 `wifi_credentials.example.py`) to `wifi_credentials.h` next to it and set it there. That file
 is ignored by git. The clients connect to the host set at the top of their source (it is not
-a credential).
+a credential), where `CLIENT_SB_WHILE_ASKED` (MicroPython: `SB_WHILE_ASKED`) is `-a`.
 
 - **ESP-IDF**: `idf.py build flash monitor` in the example's folder.
 - **Pico W**: configure with the Pico SDK (`-DPICO_BOARD=pico2_w` for the Pico 2 W), build,

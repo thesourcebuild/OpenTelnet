@@ -1,9 +1,11 @@
 """
 The CPython port over loopback, in one process: the same cases, under the same names, as
-tests/test_otelnet_socket.c. OpenTelnet's server role on accepted connections, its client
-role on connected ones. Runs under pytest and as a script. CPython only.
+tests/test_otelnet_socket.c, and the cpython_ ones of its own. OpenTelnet's server role on
+accepted connections, its client role on connected ones. Runs under pytest and as a script.
+CPython only.
 """
 
+import socket
 import sys
 import time
 
@@ -21,7 +23,7 @@ class Pair:
     the connecting end, and what each has read."""
 
     def __init__(self, listener, width):
-        self.events = []  # the server's window events
+        self.events = []  # the server's window events and warnings
         self.s_got = bytearray()
         self.c_got = bytearray()
         self.s_ended = False
@@ -42,6 +44,8 @@ class Pair:
     def _record(self, t, ev):
         if ev.type == core.EV_WINDOW:
             self.events.append("W%dx%d" % (ev.window_width, ev.window_height))
+        elif ev.type == core.EV_WARNING:
+            self.events.append("warning %d" % ev.warning_code)
 
     def pump(self, s_want, c_want, timeout):
         """Read both ends until the server has s_want bytes and the client c_want, or timeout
@@ -147,6 +151,10 @@ def test_socket_connect_timeout():
     start = time.monotonic()
     assert port_cpython.connect("127.0.0.1", port, 3.0) is None
     assert time.monotonic() - start < 3.5
+    # 0 only checks: an address that doesn't answer at once fails at once
+    start = time.monotonic()
+    assert port_cpython.connect("192.0.2.1", 9, 0) is None
+    assert time.monotonic() - start < 0.5
 
 
 def test_socket_write_after_peer_closed():
@@ -201,13 +209,21 @@ def test_socket_wait_any():
     assert pairs[1].cli.t.write(b"q") == 1
     assert port_cpython.wait_any(conns, 2.0) == 1
     assert [c.ready for c in conns[:4]] == [False, False, True, False]
-    # Decoded but not taken on one, new input on another: both, at once
+    # Decoded but not taken on one, new input on another: both, at once. Each wait returns at
+    # once (input is decoded); they are asked again until the new input has arrived
     assert pairs[1].srv.t.available() == 1
     assert pairs[2].cli.t.write(b"z") == 1
-    time.sleep(0.05)
-    start = time.monotonic()
-    assert port_cpython.wait_any(conns, 5.0) == 2
-    assert time.monotonic() - start < 0.1
+    end = time.monotonic() + 2.0
+    found = 0
+    slowest = 0.0
+    while found != 2 and time.monotonic() < end:
+        start = time.monotonic()
+        found = port_cpython.wait_any(conns, 5.0)
+        slowest = max(slowest, time.monotonic() - start)
+        if found != 2:
+            time.sleep(0.002)
+    assert found == 2
+    assert slowest < 0.1, slowest
     assert [c.ready for c in conns[1:4]] == [False, True, True]
     assert pairs[1].srv.t.read() == ord("q")
     pairs[2].pump(1, 0, 1.0)
@@ -271,6 +287,64 @@ def test_socket_refuse_waiting():
             a = cli.t.available()
         assert a == core.ERR
         conn.close()
+    listener.close()
+
+
+def test_socket_urgent_data_stays_in_the_stream():
+    listener = _listener()
+    p = Pair(listener, 80)
+    p.settle(0.2)
+    p.events = []
+    # A Synch (RFC 854): IAC in the stream, DM as urgent data, then data. Taken out of the
+    # stream, the DM would leave IAC 'a': a warning, and the 'a' lost
+    assert p.cconn.sock.send(b"\xff") == 1
+    assert p.cconn.sock.send(b"\xf2", socket.MSG_OOB) == 1
+    assert p.cconn.sock.send(b"a") == 1
+    p.pump(1, 0, 2.0)
+    assert bytes(p.s_got) == b"a"
+    assert p.events == [], p.events
+    # All of it read: the waits time out
+    assert p.sconn.wait(0.1) == 0
+    assert port_cpython.wait_any([p.sconn], 0.1) == 0
+    # Urgent data left unread out of the stream (SO_OOBINLINE off) wakes no wait either:
+    # Windows reports it among the exceptions, where only a connect looks
+    p.sconn.sock.setsockopt(socket.SOL_SOCKET, socket.SO_OOBINLINE, 0)
+    assert p.cconn.sock.send(b"\xf2", socket.MSG_OOB) == 1
+    time.sleep(0.05)
+    assert p.sconn.wait(0.1) == 0
+    assert port_cpython.wait_any([p.sconn], 0.1) == 0
+    p.close()
+    listener.close()
+
+
+def test_socket_is_not_inherited():
+    listener = _listener()
+    p = Pair(listener, 80)
+    # A program the process starts gets none of them (Python's default, PEP 446)
+    assert not listener.sock.get_inheritable()
+    assert not p.sconn.sock.get_inheritable()
+    assert not p.cconn.sock.get_inheritable()
+    p.close()
+    listener.close()
+
+
+def test_cpython_connect_skips_an_address_it_cannot_open():
+    listener = _listener()
+    resolve = socket.getaddrinfo
+
+    def with_a_bad_family(host, port, *args):
+        # An address no socket can be made for (as IPv6 where it is off), then the real ones
+        return [(1234, socket.SOCK_STREAM, 0, "", (host, port))] + resolve(host, port, *args)
+
+    socket.getaddrinfo = with_a_bad_family
+    try:
+        conn = port_cpython.connect("127.0.0.1", listener.port(), 2.0)
+    finally:
+        socket.getaddrinfo = resolve
+    assert conn is not None
+    conn.close()
+    # A name that can't be one (a label over 63 characters: UnicodeError) is no connection
+    assert port_cpython.connect("a" * 64 + ".example", 23, 0.3) is None
     listener.close()
 
 

@@ -246,9 +246,12 @@ uint8_t otelnet_linemode_trap(const otelnet_t *t, uint8_t key, uint8_t *flags) {
  *=======================================================================================*/
 
 /**
- * @brief A side on: start from RFC 1184's defaults (MODE 0, no forward mask) with our own
- *        characters, ask for TOGGLE-FLOW-CONTROL with it, and open: the client sends its
- *        characters, the server its mode.
+ * @brief A side on: start from RFC 1184's defaults (MODE 0, no forward mask), ask for
+ *        TOGGLE-FLOW-CONTROL with it, and open: the client sends its characters, the server
+ *        its mode. The client starts from its own characters, which it exports. The server
+ *        starts each function it has a character for at NOSUPPORT, the default (RFC 1184, 3),
+ *        until the client asks for its characters or sets one: a client that leaves a
+ *        function out of its export doesn't have it, so the server mustn't claim it either.
  */
 static void otelnet_linemode_on_change(otelnet_t *t, void *state, bool local, bool on) {
   otelnet_linemode_t *lm = (otelnet_linemode_t *)state;
@@ -258,7 +261,13 @@ static void otelnet_linemode_on_change(otelnet_t *t, void *state, bool local, bo
     lm->forward = false;
     (void)memset(lm->forwardmask, 0, sizeof(lm->forwardmask));
     for (uint8_t f = 1U; f <= OTELNET_SLC_COUNT; f++) {
-      lm->table[f - 1U] = otelnet_linemode_cap(lm, f);
+      otelnet_slc_t cap = otelnet_linemode_cap(lm, f);
+
+      if (!local && (cap.flags & OTELNET_SLC_LEVELBITS) != OTELNET_SLC_DEFAULT) {
+        cap.flags = OTELNET_SLC_NOSUPPORT;
+        cap.value = 0U;
+      }
+      lm->table[f - 1U] = cap;
     }
     (void)otelnet_i_request(t, OTELNET_OPT_LFLOW, local, true);
     if (local) {
@@ -271,7 +280,11 @@ static void otelnet_linemode_on_change(otelnet_t *t, void *state, bool local, bo
   }
 }
 
-/** @brief The client's opening: export its characters, or import the server's (5.5). */
+/**
+ * @brief The client's opening: export its characters, every function with NOSUPPORT ones
+ *        included ("what all the special characters should be set to", 2.4), so the server
+ *        keeps none we don't have; or import the server's (5.5).
+ */
 static void otelnet_linemode_open(otelnet_t *t, otelnet_linemode_t *lm) {
   uint8_t triplets[3U * OTELNET_SLC_COUNT];
   size_t n = 0U;
@@ -280,12 +293,10 @@ static void otelnet_linemode_open(otelnet_t *t, otelnet_linemode_t *lm) {
     for (uint8_t f = 1U; f <= OTELNET_SLC_COUNT; f++) {
       const otelnet_slc_t *slc = &lm->table[f - 1U];
 
-      if ((slc->flags & OTELNET_SLC_LEVELBITS) != OTELNET_SLC_NOSUPPORT) {
-        triplets[n] = f;
-        triplets[n + 1U] = slc->flags;
-        triplets[n + 2U] = slc->value;
-        n += 3U;
-      }
+      triplets[n] = f;
+      triplets[n + 1U] = slc->flags;
+      triplets[n + 2U] = slc->value;
+      n += 3U;
     }
   }
   if (n == 0U) {
@@ -303,10 +314,14 @@ static void otelnet_linemode_open(otelnet_t *t, otelnet_linemode_t *lm) {
 /** @brief MODE, SLC or FORWARDMASK, by the side we are (the client: our side is on). */
 static void otelnet_linemode_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t len) {
   otelnet_linemode_t *lm = (otelnet_linemode_t *)state;
-  bool client = otelnet_local_enabled(t, OTELNET_OPT_LINEMODE);
+  bool client = otelnet_i_sb_local(t, OTELNET_OPT_LINEMODE);
+  bool server = false;
   uint8_t what = (len > 0U) ? data[0] : 0U;
 
-  if (!client && !otelnet_remote_enabled(t, OTELNET_OPT_LINEMODE)) {
+  if (!client) {
+    server = otelnet_i_sb_remote(t, OTELNET_OPT_LINEMODE);
+  }
+  if (!client && !server) {
     otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_LINEMODE);
   } else if (what == OTELNET_LM_MODE) {
     otelnet_linemode_mode_in(t, lm, client, data, len);
@@ -418,8 +433,10 @@ static void otelnet_linemode_slc_in(otelnet_t *t, otelnet_linemode_t *lm, bool c
  * @brief Decide one triplet (function 1..255) by RFC 1184's rules (5.5 and the table of
  *        5.9), rewriting it in place as the answer.
  *
- * - The setting in effect is ignored (rule 1). An acknowledgement is never answered; one
- *   at the level in effect but with another value moves the client to it (rule 2).
+ * - The setting in effect is ignored (rule 1). An acknowledgement is never answered; the
+ *   client takes it, at any level, and the server ignores it (rule 2): when both change a
+ *   character at once, they "settle on the clients requested value", which the server's
+ *   acknowledgement carries.
  * - Otherwise we agree (the same, with ACK), or answer what we can do at a lower level:
  *   our own value, or NOSUPPORT (rules 3 and 4). A function above 30 is NOSUPPORT.
  *
@@ -446,7 +463,7 @@ static bool otelnet_linemode_slc_one(otelnet_linemode_t *lm, bool client, uint8_
     if (now->flags == setting && (any_value || now->value == value)) {
       /* Rule 1: the setting in effect. */
     } else if (ack) {
-      if (client && (now->flags & OTELNET_SLC_LEVELBITS) == level) {
+      if (client) {
         now->flags = setting;
         now->value = value;
       }
@@ -566,13 +583,11 @@ static int8_t otelnet_linemode_send_mode(otelnet_t *t, uint8_t mode, bool decode
  */
 static int8_t otelnet_linemode_send_slc(otelnet_t *t, const uint8_t *triplets, size_t len,
                                         const otelnet_linemode_t *all, bool decoder) {
-  static const uint8_t start[4] = {OTELNET_CMD_IAC, OTELNET_CMD_SB, OTELNET_OPT_LINEMODE,
-                                   OTELNET_LM_SLC};
-  static const uint8_t end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
   otelnet_msg_t m;
 
   otelnet_i_msg_begin(&m, t, decoder);
-  otelnet_i_msg_put(&m, start, sizeof(start));
+  otelnet_i_msg_sb_begin(&m, OTELNET_OPT_LINEMODE);
+  otelnet_i_msg_put_byte(&m, OTELNET_LM_SLC);
   otelnet_i_msg_put_escaped(&m, triplets, len);
   for (uint8_t f = 1U; all != NULL && f <= OTELNET_SLC_COUNT; f++) {
     uint8_t triplet[3];
@@ -582,8 +597,7 @@ static int8_t otelnet_linemode_send_slc(otelnet_t *t, const uint8_t *triplets, s
     triplet[2] = all->table[f - 1U].value;
     otelnet_i_msg_put_escaped(&m, triplet, sizeof(triplet));
   }
-  otelnet_i_msg_put(&m, end, sizeof(end));
-  return otelnet_i_msg_end(&m);
+  return otelnet_i_msg_sb_end(&m);
 }
 
 /** @brief Raise @c OTELNET_EV_LINEMODE (MODE). */

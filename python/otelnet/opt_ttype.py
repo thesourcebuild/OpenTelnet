@@ -45,18 +45,12 @@ def _send_is(t, ttype):
 
 
 def _on_sb(t, state, data):
-    if len(data) == 1 and data[0] == op.SB_SEND:
-        if t.local_enabled(op.OPT_TTYPE):
-            _send_is(t, state)
-        else:
-            t._warn(core.WARN_SB_NOT_ON, op.OPT_TTYPE)
-    elif len(data) >= 2 and data[0] == op.SB_IS:
-        if t.remote_enabled(op.OPT_TTYPE):
-            t._text_event(core.EV_TTYPE, data[1:])
-        else:
-            t._warn(core.WARN_SB_NOT_ON, op.OPT_TTYPE)
-    else:
-        t._warn(core.WARN_SB_MALFORMED, op.OPT_TTYPE)
+    # An IS with no name is malformed
+    what = t._send_or_is(op.OPT_TTYPE, data, 2)
+    if what == op.SB_SEND:
+        _send_is(t, state)
+    elif what == op.SB_IS:
+        t._text_event(core.EV_TTYPE, data[1:])
 
 
 # min_sb: the option byte, IS and RFC 1091's longest name (40).

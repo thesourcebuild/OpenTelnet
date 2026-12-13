@@ -8,13 +8,17 @@
  * the background. The port shares each connection's state with them under the lwIP lock
  * (@c cyw43_arch_lwip_begin() / @c _end()), and its functions take the lock themselves: call
  * them from the main loop, never from an lwIP callback, except @c otelnet_pico_take(), which
- * an application's own accept callback calls. A send may sleep while it waits for room.
+ * an application's own accept callback calls. A send may sleep while it waits for room. With
+ * @c pico_cyw43_arch_lwip_poll, the main loop calls @c cyw43_arch_poll() on each pass, and a
+ * send that waits for room polls too (lwIP's callbacks then run inside it).
  *
  * **Receiving.** Received bytes wait in a ring, the caller's memory, until the connection
  * decodes them; the receive window reopens only as they are taken. A ring of @c TCP_WND
- * bytes always has room. With a smaller one, lwIP holds back what doesn't fit and delivers
- * it again later. There is no wait function: the main loop never blocks, and calls
- * @c otelnet_available() on each pass (@c otelnet_pending() says whether input is waiting).
+ * bytes always has room. With a smaller one, the rest of a packet that doesn't fit stays in
+ * lwIP's buffer and moves in as the ring drains; meanwhile lwIP holds back the next packet
+ * and delivers it again later. There is no wait function: the main loop never blocks, and
+ * calls @c otelnet_available() on each pass (@c otelnet_pending() says whether input is
+ * waiting).
  *
  * **Sending.** A send waits for room in lwIP's send buffer, but gives up once the whole call
  * has taken @c OTELNET_PICO_SEND_DEADLINE_MS, progress or not. The connection's flush pushes
@@ -121,6 +125,8 @@ typedef struct {
   size_t ring_size;     /**< Its size. */
   size_t head;          /**< The oldest byte (lwIP lock). */
   size_t count;         /**< Bytes in the ring (lwIP lock). */
+  struct pbuf *held;    /**< A packet not all in the ring yet (it is full), or NULL (lwIP lock). */
+  uint16_t held_off;    /**< Its bytes already in the ring (lwIP lock). */
   bool peer_closed;     /**< The peer closed its side (lwIP lock). */
   bool open;            /**< Taken, or connecting, and not yet closed (lwIP lock). */
   uint8_t state;        /**< Connecting as a client: where it is (lwIP lock). */
@@ -185,7 +191,9 @@ int32_t otelnet_pico_connect_poll(otelnet_pico_conn_t *conn);
 
 /**
  * @brief End the connection attached to @p conn (@c otelnet_end()), close it, and drop the
- *        input still queued. Safe to call on an unused one.
+ *        input still queued. That input is acknowledged first, so lwIP sends the output still
+ *        queued and a FIN rather than a reset (input that comes after the close still gets
+ *        one: lwIP's rule). Safe to call on an unused one.
  */
 void otelnet_pico_close(otelnet_pico_conn_t *conn);
 

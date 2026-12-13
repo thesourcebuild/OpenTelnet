@@ -1,5 +1,5 @@
 {
-  "about": "Byte-level cases of the core, the server role and the step-1 options, written once: tests/test_otelnet_vectors.c (through tests/gen_vectors.py) and tests/test_otelnet_vectors.py both run them. A case sets up a connection, then each step sends the peer's bytes (in) and reads as OpenLibCLI's engine does, or makes a call; after each step the data read, the bytes sent and the events must be exactly as given (empty when left out). Bytes are hex.",
+  "about": "Byte-level cases of the core, the server role and the step-1 options, written once: tests/test_otelnet_vectors.c (through tests/gen_vectors.py) and tests/test_otelnet_vectors.py both run them. A case sets up a connection, then each step sends the peer's bytes (in) and reads as an application does (available() and read() until nothing is left), or makes a call; after each step the data read, the bytes sent and the events must be exactly as given (empty when left out). Bytes are hex.",
   "cases": [
     {
       "name": "answers_to_its_requests_are_not_acknowledged",
@@ -143,8 +143,17 @@
       ]
     },
     {
+      "name": "ayt_answer_is_sent_as_data",
+      "rfc": "RFC 854 pages 11 and 13",
+      "setup": "server",
+      "ayt": "41 FF 0D 42 0D 0A",
+      "steps": [
+        {"in": "FF F6", "out": "41 FF FF 0D 00 42 0D 0A"}
+      ]
+    },
+    {
       "name": "unterminated_subnegotiation_is_given_up",
-      "rfc": "OpenLibCLI 0.8.0",
+      "rfc": "OpenTelnet: an unterminated block is given up past give_up",
       "setup": "server",
       "give_up": 64,
       "steps": [
@@ -166,7 +175,7 @@
     },
     {
       "name": "command_inside_subnegotiation_ends_it",
-      "rfc": "OpenLibCLI 0.8.0",
+      "rfc": "RFC 855; OpenTelnet: IAC and a command end an unterminated block",
       "setup": "server",
       "steps": [
         {"in": "FF FA 18 00 FF F7 71", "data": "71", "events": "WARN SB_CUT 24; COMMAND EC"}
@@ -174,7 +183,7 @@
     },
     {
       "name": "request_inside_subnegotiation_ends_it",
-      "rfc": "OpenLibCLI 0.8.0",
+      "rfc": "RFC 855; OpenTelnet: IAC and a command end an unterminated block",
       "setup": "server",
       "steps": [
         {"in": "FF FA 18 00 FF FB 18 71", "data": "71", "out": "FF FE 18", "events": "WARN SB_CUT 24"}
@@ -206,7 +215,7 @@
       "rfc": "RFC 854",
       "setup": "server",
       "steps": [
-        {"in": "FF 64 61 FF F0 62", "data": "61 62", "events": "WARN UNKNOWN_COMMAND 0; WARN OUT_OF_TURN 0"}
+        {"in": "FF 64 61 FF F0 62", "data": "61 62", "events": "WARN UNKNOWN_COMMAND -; WARN OUT_OF_TURN -"}
       ]
     },
     {
@@ -278,7 +287,8 @@
       "rfc": "RFC 855",
       "setup": "server",
       "steps": [
-        {"in": "FF FA 18 00 76 74 FF F0 FF FA FF F0", "events": "WARN SB_NOT_ON 24; WARN SB_MALFORMED 0"}
+        {"in": "FF FA 18 00 76 74 FF F0 FF FA FF F0", "events": "WARN SB_NOT_ON 24; WARN SB_MALFORMED -"},
+        {"in": "FF FA 00 01 FF F0", "events": "WARN SB_NOT_ON 0"}
       ]
     },
     {
@@ -366,7 +376,7 @@
     },
     {
       "name": "protocol_replies_are_flushed",
-      "rfc": "OpenLibCLI 0.8.0",
+      "rfc": "OpenTelnet: every automatic reply is flushed",
       "setup": "server",
       "flush": true,
       "steps": [
@@ -374,6 +384,62 @@
         {"call": "send_command", "args": [241], "rc": 0, "out": "FF F1", "flushes": 4},
         {"call": "write", "bytes": "64", "rc": 1, "out": "64", "flushes": 4},
         {"call": "flush", "rc": 0, "flushes": 5}
+      ]
+    },
+    {
+      "name": "sb_while_asked_off_ignores_an_asked_side",
+      "rfc": "RFC 1143 section 7; RFC 1073",
+      "setup": "bare",
+      "use": [{"option": "naws", "policy": "remote"}],
+      "steps": [
+        {"call": "request_remote", "args": [31, 1], "rc": 0, "out": "FF FD 1F"},
+        {"in": "FF FA 1F 00 50 00 18 FF F0", "events": "WARN SB_NOT_ON 31"},
+        {"in": "FF FB 1F", "events": "OPTION 31 remote on"},
+        {"in": "FF FA 1F 00 50 00 18 FF F0", "events": "WINDOW 80 24"}
+      ]
+    },
+    {
+      "name": "sb_while_asked_takes_an_asked_side",
+      "rfc": "BSD telnet's suboption(); RFC 1143 section 7",
+      "setup": "bare",
+      "sb_while_asked": true,
+      "use": [{"option": "naws", "policy": "remote"}],
+      "steps": [
+        {"call": "request_remote", "args": [31, 1], "rc": 0, "out": "FF FD 1F"},
+        {"in": "FF FA 1F 00 50 00 18 FF F0", "events": "WINDOW 80 24"},
+        {"call": "remote_enabled", "args": [31], "rc": 0},
+        {"in": "FF FB 1F", "events": "OPTION 31 remote on"},
+        {"call": "remote_enabled", "args": [31], "rc": 1}
+      ]
+    },
+    {
+      "name": "sb_while_asked_not_while_turning_off",
+      "rfc": "BSD telnet's suboption(); RFC 1143 section 7",
+      "setup": "bare",
+      "sb_while_asked": true,
+      "use": [{"option": "naws", "policy": "remote"}],
+      "steps": [
+        {"call": "request_remote", "args": [31, 1], "rc": 0, "out": "FF FD 1F"},
+        {"call": "request_remote", "args": [31, 0], "rc": 0},
+        {"in": "FF FA 1F 00 50 00 18 FF F0", "events": "WARN SB_NOT_ON 31"},
+        {"in": "FF FC 1F"},
+        {"call": "request_remote", "args": [31, 1], "rc": 0, "out": "FF FD 1F"},
+        {"in": "FF FB 1F", "events": "OPTION 31 remote on"},
+        {"call": "request_remote", "args": [31, 0], "rc": 0, "out": "FF FE 1F"},
+        {"in": "FF FA 1F 00 50 00 18 FF F0", "events": "WARN SB_NOT_ON 31"},
+        {"in": "FF FC 1F", "events": "OPTION 31 remote off"}
+      ]
+    },
+    {
+      "name": "sb_while_asked_own_option",
+      "rfc": "BSD telnet's suboption(); RFC 855",
+      "setup": "bare",
+      "sb_while_asked": true,
+      "use": [{"option": 200, "policy": "remote"}],
+      "steps": [
+        {"call": "request_remote", "args": [200, 1], "rc": 0, "out": "FF FD C8"},
+        {"in": "FF FA C8 68 FF F0", "events": "SB 200 68"},
+        {"in": "FF FB C8", "events": "OPTION 200 remote on"}
       ]
     }
   ]

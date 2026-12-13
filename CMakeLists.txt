@@ -9,8 +9,8 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/version" OTELNET_VERSION)
 string(STRIP "${OTELNET_VERSION}" OTELNET_VERSION)
 project(OpenTelnet VERSION ${OTELNET_VERSION} LANGUAGES C)
 
-# Tests, examples and install rules only when OpenTelnet is the project being built: a
-# project that adds it with add_subdirectory() gets the libraries and nothing else.
+# Tests and examples only when OpenTelnet is the project being built: a project that adds it
+# with add_subdirectory() gets the libraries and nothing else.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
   set(OTELNET_TOP_LEVEL ON)
 else()

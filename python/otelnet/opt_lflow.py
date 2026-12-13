@@ -36,7 +36,7 @@ def _on_change(t, state, local, on):
 
 
 def _on_sb(t, state, data):
-    if not t.local_enabled(op.OPT_LFLOW):
+    if not t._sb_local(op.OPT_LFLOW):
         t._warn(core.WARN_SB_NOT_ON, op.OPT_LFLOW)
     elif len(data) != 1 or data[0] > op.LFLOW_RESTART_XON:
         t._warn(core.WARN_SB_MALFORMED, op.OPT_LFLOW)

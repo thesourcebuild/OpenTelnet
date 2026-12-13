@@ -178,6 +178,7 @@ class Session:
         rc = core.ERR
         if not self.over:
             t = self.srv.t
+            self.log.poll()
             a = t.available()
             while a == 1 and not self.over:
                 self._key(t.read())

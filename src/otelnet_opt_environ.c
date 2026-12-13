@@ -61,7 +61,6 @@ static void otelnet_environ_put_all(otelnet_msg_t *m, const otelnet_environ_t *e
 static void otelnet_environ_put_var(otelnet_msg_t *m, const otelnet_env_var_t *var,
                                     bool reversed);
 static void otelnet_environ_put_text(otelnet_msg_t *m, const otelnet_bytes_t *text);
-static int8_t otelnet_environ_end(otelnet_msg_t *m);
 
 /*=======================================================================================
  * Private Variables
@@ -96,7 +95,7 @@ int8_t otelnet_environ_request(otelnet_t *t, uint8_t opt, const otelnet_env_var_
   if (slot != NULL && (opt == OTELNET_OPT_NEW_ENVIRON || opt == OTELNET_OPT_ENVIRON) &&
       !t->ended && otelnet_remote_enabled(t, opt) && (list != NULL || count == 0U)) {
     const otelnet_environ_t *env = (const otelnet_environ_t *)slot->state;
-    bool reversed = (env != NULL) && env->reversed;
+    bool reversed = (opt == OTELNET_OPT_ENVIRON) && (env != NULL) && env->reversed;
     otelnet_msg_t m;
 
     otelnet_i_msg_begin(&m, t, false);
@@ -107,7 +106,7 @@ int8_t otelnet_environ_request(otelnet_t *t, uint8_t opt, const otelnet_env_var_
       otelnet_i_msg_put(&m, &kind, 1U);
       otelnet_environ_put_text(&m, &list[i].name);
     }
-    rc = otelnet_environ_end(&m);
+    rc = otelnet_i_msg_sb_end(&m);
   }
 
   return rc;
@@ -124,8 +123,10 @@ int8_t otelnet_environ_info(otelnet_t *t, uint8_t opt, const otelnet_env_var_t *
 
     otelnet_i_msg_begin(&m, t, false);
     otelnet_environ_start(&m, opt, OTELNET_SB_INFO);
-    otelnet_environ_put_var(&m, var, ((const otelnet_environ_t *)slot->state)->reversed);
-    rc = otelnet_environ_end(&m);
+    otelnet_environ_put_var(&m, var,
+                            (opt == OTELNET_OPT_ENVIRON) &&
+                                ((const otelnet_environ_t *)slot->state)->reversed);
+    rc = otelnet_i_msg_sb_end(&m);
   }
 
   return rc;
@@ -163,7 +164,9 @@ static void otelnet_old_environ_on_sb(otelnet_t *t, void *state, uint8_t *data, 
 static void otelnet_environ_on_change(otelnet_t *t, uint8_t opt, otelnet_environ_t *env,
                                       bool local, bool on) {
   if (on && env != NULL) {
-    env->reversed = false;
+    if (opt == OTELNET_OPT_ENVIRON) {
+      env->reversed = false;
+    }
     if (local) {
       env->is_sent = false;
     }
@@ -178,13 +181,13 @@ static void otelnet_environ_on_change(otelnet_t *t, uint8_t opt, otelnet_environ
 static void otelnet_environ_on_sb(otelnet_t *t, uint8_t opt, otelnet_environ_t *env,
                                   uint8_t *data, size_t len) {
   if (len >= 1U && data[0] == OTELNET_SB_SEND) {
-    if (otelnet_local_enabled(t, opt)) {
+    if (otelnet_i_sb_local(t, opt)) {
       otelnet_environ_answer(t, opt, env, &data[1], len - 1U);
     } else {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, opt);
     }
   } else if (len >= 1U && (data[0] == OTELNET_SB_IS || data[0] == OTELNET_SB_INFO)) {
-    if (otelnet_remote_enabled(t, opt)) {
+    if (otelnet_i_sb_remote(t, opt)) {
       otelnet_environ_receive(t, opt, env, data[0], &data[1], len - 1U);
     } else {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, opt);
@@ -200,7 +203,7 @@ static void otelnet_environ_on_sb(otelnet_t *t, uint8_t opt, otelnet_environ_t *
  */
 static void otelnet_environ_answer(otelnet_t *t, uint8_t opt, otelnet_environ_t *env,
                                    uint8_t *data, size_t len) {
-  bool reversed = env->reversed;
+  bool reversed = (opt == OTELNET_OPT_ENVIRON) && env->reversed;
   uint16_t count = 0U;
 
   /* RFC 1571: a SEND holds no VALUE, so one means the server swaps VAR and VALUE. */
@@ -213,7 +216,9 @@ static void otelnet_environ_answer(otelnet_t *t, uint8_t opt, otelnet_environ_t 
     otelnet_msg_t m;
     size_t r = 0U;
 
-    env->reversed = reversed;
+    if (opt == OTELNET_OPT_ENVIRON) {
+      env->reversed = reversed;
+    }
     otelnet_i_msg_begin(&m, t, true);
     otelnet_environ_start(&m, opt, OTELNET_SB_IS);
     if (len == 0U) {
@@ -245,7 +250,7 @@ static void otelnet_environ_answer(otelnet_t *t, uint8_t opt, otelnet_environ_t 
         otelnet_environ_put_var(&m, var, reversed);
       }
     }
-    if (otelnet_environ_end(&m) == OTELNET_OK) {
+    if (otelnet_i_msg_sb_end(&m) == OTELNET_OK) {
       env->is_sent = true;
     }
   }
@@ -556,15 +561,10 @@ static const otelnet_env_var_t *otelnet_environ_find(const otelnet_environ_t *en
   return found;
 }
 
-/** @brief IAC SB opt cmd (none of them is IAC). */
+/** @brief IAC SB opt cmd. */
 static void otelnet_environ_start(otelnet_msg_t *m, uint8_t opt, uint8_t cmd) {
-  uint8_t start[4];
-
-  start[0] = OTELNET_CMD_IAC;
-  start[1] = OTELNET_CMD_SB;
-  start[2] = opt;
-  start[3] = cmd;
-  otelnet_i_msg_put(m, start, sizeof(start));
+  otelnet_i_msg_sb_begin(m, opt);
+  otelnet_i_msg_put_byte(m, cmd);
 }
 
 /** @brief Our variables of @p kind (@c OTELNET_ENV_ALL: every one), in their order. */
@@ -607,14 +607,6 @@ static void otelnet_environ_put_text(otelnet_msg_t *m, const otelnet_bytes_t *te
   if (start < text->len) {
     otelnet_i_msg_put_escaped(m, &text->ptr[start], text->len - start);
   }
-}
-
-/** @brief IAC SE, and the message's flush. */
-static int8_t otelnet_environ_end(otelnet_msg_t *m) {
-  static const uint8_t end[2] = {OTELNET_CMD_IAC, OTELNET_CMD_SE};
-
-  otelnet_i_msg_put(m, end, sizeof(end));
-  return otelnet_i_msg_end(m);
 }
 
 /*################################### END OF FILE ######################################*/

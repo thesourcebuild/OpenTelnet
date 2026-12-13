@@ -13,13 +13,18 @@
  *   bits it doesn't know; it ignores acknowledgements (RFC 1184, 2.2). A client's own
  *   request is acknowledged by the server. Each change is an @c OTELNET_EV_LINEMODE event
  *   (MODE).
- * - **SLC, the special characters.** As LINEMODE turns on, the client sends its characters,
- *   or asks for the server's when it has none of its own ("0 DEFAULT 0"). Each side answers
- *   the other's by RFC 1184's rules (5.5, 5.9): it agrees, or offers its own value at a
- *   lower level; an acknowledgement is never answered, so nothing loops. A side with no
- *   characters of its own (@c slc NULL) agrees to the other's, and a server then answers an
- *   import with "DEFAULT" for each function (5.5). SYNCH and AO are always NOSUPPORT, since
- *   OpenTelnet has no Synch. Each change is an event (SLC), after the answer has gone out.
+ * - **SLC, the special characters.** As LINEMODE turns on, the client sends all its
+ *   characters, NOSUPPORT ones included, or asks for the server's when it has none of its own
+ *   ("0 DEFAULT 0"). The server starts each function it has a character for at NOSUPPORT
+ *   (RFC 1184, 3) until the client asks for it or sets it. Each side answers the other's by
+ *   RFC 1184's rules (5.5, 5.9): it agrees, or offers its own value at a lower level; an
+ *   acknowledgement is never answered, so nothing loops, and the client takes every one, so
+ *   a change both sides make at once settles on the client's (5.5, rule 2). A function the
+ *   application marks DEFAULT, or every function when @c slc is NULL, agrees to the other
+ *   side's character, and a server answers an import with "DEFAULT" for it: RFC 1184's way
+ *   for a server without that editing function (2.4, 5.5). NOSUPPORT refuses the function.
+ *   SYNCH and AO are always NOSUPPORT, since OpenTelnet has no Synch. Each change is an event
+ *   (SLC), after the answer has gone out.
  * - **FORWARDMASK.** The server sends one (@c otelnet_linemode_forwardmask()); the client
  *   agrees and keeps it; @c otelnet_linemode_forwards() tells when to send buffered input.
  *   Each change is an event (FORWARDMASK).

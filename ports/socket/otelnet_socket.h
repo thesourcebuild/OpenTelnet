@@ -10,8 +10,11 @@
  * connection still has input to decode (@c otelnet_pending()). A send waits for room, but
  * gives up once the whole call has taken @c OTELNET_SOCKET_SEND_DEADLINE_MS, progress or not,
  * so a client that stops reading ends its session. A connected socket has no Nagle delay
- * (@c TCP_NODELAY), has TCP keepalive (a peer that vanished is dropped), and never raises
- * @c SIGPIPE (a failed send returns @c OTELNET_ERR).
+ * (@c TCP_NODELAY), has TCP keepalive (a peer that vanished is dropped), never raises
+ * @c SIGPIPE (a failed send returns @c OTELNET_ERR), and keeps urgent data in the stream
+ * (@c SO_OOBINLINE): the DM of a Telnet Synch, sent as TCP urgent data, is decoded in its
+ * place. No socket the port opens is inherited by a program the process starts
+ * (close-on-exec; not inheritable on Windows).
  *
  * **No global state.** On Windows each socket the port opens holds its own Winsock
  * reference (@c WSAStartup), which @c otelnet_socket_close() gives back.
@@ -29,15 +32,18 @@
  *   otelnet_io_t io;
  *
  *   (void)otelnet_socket_listen(&listener, 2323U, 4);
- *   if (otelnet_socket_accept(&listener, LOOP_WAIT_MS, &conn) == 1) {
- *     otelnet_socket_attach(&conn, &srv.t, &io);
- *     (void)otelnet_server_init(&srv, &io, &mem);
- *     (void)otelnet_server_negotiate(&srv);
- *     while ((otelnet_socket_wait(&conn, LOOP_WAIT_MS) >= 0) &&
- *            (otelnet_available(&srv.t) >= 0)) {
- *       ... otelnet_read(&srv.t) while otelnet_available() is 1 ...
+ *   for (;;) {
+ *     // 0: nobody came within LOOP_WAIT_MS (wait again); OTELNET_ERR: the accept failed
+ *     if (otelnet_socket_accept(&listener, LOOP_WAIT_MS, &conn) == 1) {
+ *       otelnet_socket_attach(&conn, &srv.t, &io);
+ *       (void)otelnet_server_init(&srv, &io, &mem);
+ *       (void)otelnet_server_negotiate(&srv);
+ *       while ((otelnet_socket_wait(&conn, LOOP_WAIT_MS) >= 0) &&
+ *              (otelnet_available(&srv.t) >= 0)) {
+ *         ... otelnet_read(&srv.t) while otelnet_available() is 1 ...
+ *       }
+ *       otelnet_socket_close(&conn);
  *     }
- *     otelnet_socket_close(&conn);
  *   }
  * @endcode
  *
@@ -182,6 +188,14 @@ int32_t otelnet_socket_refuse_waiting(otelnet_socket_conn_t *listener);
  *        its addresses until one connects or @p timeout_ms has passed. The connection is set
  *        up as @c otelnet_socket_accept() sets one up. Name resolution is the system's and
  *        is not bounded by @p timeout_ms.
+ *
+ * @param[out] conn        The connection.
+ * @param[in]  host        The host.
+ * @param[in]  port        TCP port (1 or more).
+ * @param[in]  timeout_ms  The longest the connecting may take, counted once the name is
+ *                         resolved; the first address is always tried. 0 only checks: each
+ *                         address is tried once, without waiting, so only a connection made
+ *                         at once (loopback's can be) succeeds.
  *
  * @return @c OTELNET_OK or @c OTELNET_ERR.
  */

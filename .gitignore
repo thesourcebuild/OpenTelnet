@@ -20,3 +20,9 @@ managed_components/
 # Editors and Python
 .vscode/
 __pycache__/
+.pytest_cache/
+
+# The development venvs (made from requirements-dev.txt): one per OS, since a venv only
+# runs on the one that made it
+.venv/
+.venv-wsl/

@@ -8,14 +8,23 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* POSIX.1-2008 (poll, getaddrinfo, clock_gettime, nanosleep) in a strict C99 build. macOS
- * hides SO_NOSIGPIPE and TCP_KEEPALIVE unless _DARWIN_C_SOURCE is set too. */
+/* POSIX.1-2008 (poll, getaddrinfo, clock_gettime, nanosleep) in a strict C99 build. Asking
+ * for POSIX hides the system's own additions, which the keepalive timing needs: macOS shows
+ * SO_NOSIGPIPE and TCP_KEEPALIVE again with _DARWIN_C_SOURCE, FreeBSD and DragonFly show
+ * TCP_KEEPIDLE, TCP_KEEPINTVL and TCP_KEEPCNT with __BSD_VISIBLE, NetBSD with
+ * _NETBSD_SOURCE. */
 #if !defined(_WIN32) && !defined(ESP_PLATFORM)
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE 1
+#endif
+#if (defined(__FreeBSD__) || defined(__DragonFly__)) && !defined(__BSD_VISIBLE)
+#define __BSD_VISIBLE 1
+#endif
+#if defined(__NetBSD__) && !defined(_NETBSD_SOURCE)
+#define _NETBSD_SOURCE 1
 #endif
 #endif
 
@@ -70,12 +79,29 @@
 #error "This system has neither MSG_NOSIGNAL nor SO_NOSIGPIPE: a send could raise SIGPIPE"
 #endif
 
+/* Keepalive's timing (OTELNET_SOCKET_KEEPALIVE_*) is what drops a peer that vanished within
+ * about a minute and a half; the system's own default is often two hours or more. */
+#if !defined(_WIN32) && !defined(TCP_KEEPIDLE) && !defined(TCP_KEEPALIVE)
+#error "This system has neither TCP_KEEPIDLE nor TCP_KEEPALIVE: no keepalive idle time"
+#endif
+#if !defined(_WIN32) && !defined(TCP_KEEPINTVL)
+#error "This system has no TCP_KEEPINTVL: no keepalive probe interval"
+#endif
+#if !defined(_WIN32) && !defined(TCP_KEEPCNT)
+#error "This system has no TCP_KEEPCNT: no keepalive probe count"
+#endif
+
 /** @brief The most bytes one recv() or send() call is given (a count the result can hold). */
 #define OTELNET_SOCKET_IO_MAX 0x7FFFFFFFU
 
 /** @brief The most clients one otelnet_socket_refuse_waiting() call turns away (a flood of
  *         connections can't hold the session's loop there). */
 #define OTELNET_SOCKET_REFUSE_MAX 8
+
+/** @brief The longest one sleep, in milliseconds: a longer one is slept in pieces (Windows'
+ *         Sleep() takes 0xFFFFFFFF as "forever", ESP-IDF's usleep() counts microseconds in
+ *         32 bits, about 71 minutes). */
+#define OTELNET_SOCKET_SLEEP_MAX_MS 3600000U
 
 #if defined(MSG_NOSIGNAL)
 /** @brief A failed send reports an error instead of raising SIGPIPE (Linux, BSD, lwIP). */
@@ -86,11 +112,25 @@
 #endif
 
 /*=======================================================================================
+ * Private Types
+ *=======================================================================================*/
+
+/** @brief What socket_wait_fd() waits for. */
+typedef enum {
+  SOCKET_FOR_INPUT,  /**< Input, a client to accept, the peer's close or an error. */
+  SOCKET_FOR_ROOM,   /**< Room to send. */
+  SOCKET_FOR_CONNECT /**< A connect() that completes or fails. */
+} socket_wait_for_t;
+
+/*=======================================================================================
  * Private Function Prototypes
  *=======================================================================================*/
 
 static int8_t socket_startup(void);
 static void socket_cleanup(void);
+static otelnet_socket_fd_t socket_open(int family, int type, int protocol);
+static otelnet_socket_fd_t socket_accept_raw(otelnet_socket_fd_t listener);
+static void socket_no_inherit(otelnet_socket_fd_t fd);
 static void socket_close_raw(otelnet_socket_fd_t fd);
 static bool socket_would_block(void);
 static bool socket_interrupted(void);
@@ -103,7 +143,8 @@ static bool socket_alive(otelnet_socket_fd_t fd);
 static int32_t socket_error(otelnet_socket_fd_t fd);
 static uint64_t socket_now_ms(void);
 static void socket_sleep_ms(uint32_t ms);
-static int32_t socket_wait_fd(otelnet_socket_fd_t fd, bool write, uint32_t timeout_ms);
+static int32_t socket_wait_fd(otelnet_socket_fd_t fd, socket_wait_for_t what,
+                              uint32_t timeout_ms);
 static otelnet_socket_fd_t socket_try_connect(const struct addrinfo *ai, uint64_t deadline);
 static void socket_port_text(uint16_t port, char text[6]);
 static int32_t socket_recv(void *ctx, uint8_t *buf, size_t max);
@@ -127,11 +168,7 @@ int8_t otelnet_socket_listen(otelnet_socket_conn_t *listener, uint16_t port, int
   if (listener != NULL && backlog > 0) {
     otelnet_socket_init(listener);
     if (socket_startup() == OTELNET_OK) {
-#if defined(_WIN32)
-      otelnet_socket_fd_t fd = (otelnet_socket_fd_t)socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-#else
-      otelnet_socket_fd_t fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-#endif
+      otelnet_socket_fd_t fd = socket_open(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 
       if (fd != OTELNET_SOCKET_INVALID) {
         struct sockaddr_in addr;
@@ -202,17 +239,13 @@ int32_t otelnet_socket_accept(otelnet_socket_conn_t *listener, uint32_t timeout_
   int32_t rc = OTELNET_ERR;
 
   if (listener != NULL && conn != NULL && listener->fd != OTELNET_SOCKET_INVALID) {
-    int32_t ready = socket_wait_fd(listener->fd, false, timeout_ms);
+    int32_t ready = socket_wait_fd(listener->fd, SOCKET_FOR_INPUT, timeout_ms);
 
     otelnet_socket_init(conn);
     if (ready == 0) {
       rc = 0;
     } else if (ready > 0) {
-#if defined(_WIN32)
-      otelnet_socket_fd_t fd = (otelnet_socket_fd_t)accept((SOCKET)listener->fd, NULL, NULL);
-#else
-      otelnet_socket_fd_t fd = accept(listener->fd, NULL, NULL);
-#endif
+      otelnet_socket_fd_t fd = socket_accept_raw(listener->fd);
 
       if (fd == OTELNET_SOCKET_INVALID) {
         /* The client left before it was accepted, or another call took it: none came. */
@@ -243,13 +276,9 @@ int32_t otelnet_socket_refuse_waiting(otelnet_socket_conn_t *listener) {
   bool more = (listener != NULL) && (listener->fd != OTELNET_SOCKET_INVALID);
 
   while (more && refused < OTELNET_SOCKET_REFUSE_MAX) {
-    more = (socket_wait_fd(listener->fd, false, 0U) > 0);
+    more = (socket_wait_fd(listener->fd, SOCKET_FOR_INPUT, 0U) > 0);
     if (more) {
-#if defined(_WIN32)
-      otelnet_socket_fd_t fd = (otelnet_socket_fd_t)accept((SOCKET)listener->fd, NULL, NULL);
-#else
-      otelnet_socket_fd_t fd = accept(listener->fd, NULL, NULL);
-#endif
+      otelnet_socket_fd_t fd = socket_accept_raw(listener->fd);
 
       more = (fd != OTELNET_SOCKET_INVALID);
       if (more) {
@@ -269,7 +298,6 @@ int8_t otelnet_socket_connect(otelnet_socket_conn_t *conn, const char *host, uin
   if (conn != NULL && host != NULL && port != 0U) {
     otelnet_socket_init(conn);
     if (socket_startup() == OTELNET_OK) {
-      uint64_t deadline = socket_now_ms() + timeout_ms;
       struct addrinfo hints;
       struct addrinfo *list = NULL;
       char service[6];
@@ -280,8 +308,13 @@ int8_t otelnet_socket_connect(otelnet_socket_conn_t *conn, const char *host, uin
       hints.ai_protocol = IPPROTO_TCP;
       socket_port_text(port, service);
       if (getaddrinfo(host, service, &hints, &list) == 0) {
+        /* The time counts from here. The first address is always tried; with 0, every one
+         * is, without waiting. */
+        uint64_t deadline = socket_now_ms() + timeout_ms;
+
         for (const struct addrinfo *ai = list;
-             ai != NULL && conn->fd == OTELNET_SOCKET_INVALID && socket_now_ms() < deadline;
+             ai != NULL && conn->fd == OTELNET_SOCKET_INVALID &&
+             (ai == list || timeout_ms == 0U || socket_now_ms() < deadline);
              ai = ai->ai_next) {
           conn->fd = socket_try_connect(ai, deadline);
         }
@@ -315,7 +348,7 @@ int32_t otelnet_socket_wait(const otelnet_socket_conn_t *conn, uint32_t timeout_
     if (conn->t != NULL && otelnet_pending(conn->t)) {
       rc = 1; /* input decoded but not yet taken: no wait */
     } else {
-      rc = socket_wait_fd(conn->fd, false, timeout_ms);
+      rc = socket_wait_fd(conn->fd, SOCKET_FOR_INPUT, timeout_ms);
     }
   }
 
@@ -449,6 +482,69 @@ static void socket_cleanup(void) {
 #endif
 }
 
+/**
+ * @brief Open a socket that the programs this process starts don't inherit (a server that
+ *        runs one per session would hand each the listening socket and every other client's).
+ * @return The socket, or @c OTELNET_SOCKET_INVALID.
+ */
+static otelnet_socket_fd_t socket_open(int family, int type, int protocol) {
+#if defined(_WIN32)
+  SOCKET made = WSASocketW(family, type, protocol, NULL, 0U,
+                           WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+  otelnet_socket_fd_t fd;
+
+  if (made == INVALID_SOCKET && WSAGetLastError() == WSAEINVAL) {
+    /* Windows before 7 SP1 has no such flag: the handle is changed instead. */
+    made = WSASocketW(family, type, protocol, NULL, 0U, WSA_FLAG_OVERLAPPED);
+    socket_no_inherit((otelnet_socket_fd_t)made);
+  }
+  fd = (otelnet_socket_fd_t)made;
+#elif defined(SOCK_CLOEXEC) && !defined(ESP_PLATFORM)
+  otelnet_socket_fd_t fd = socket(family, type | SOCK_CLOEXEC, protocol);
+#else
+  otelnet_socket_fd_t fd = socket(family, type, protocol);
+
+  socket_no_inherit(fd);
+#endif
+
+  return fd;
+}
+
+/** @brief Accept a client waiting on @p listener, as a socket the programs this process
+ *         starts don't inherit. */
+static otelnet_socket_fd_t socket_accept_raw(otelnet_socket_fd_t listener) {
+#if defined(_WIN32)
+  otelnet_socket_fd_t fd = (otelnet_socket_fd_t)accept((SOCKET)listener, NULL, NULL);
+#else
+  otelnet_socket_fd_t fd = accept(listener, NULL, NULL);
+#endif
+
+  /* POSIX.1-2008 has no accept4(): the flag follows at once. */
+  socket_no_inherit(fd);
+
+  return fd;
+}
+
+/** @brief Keep @p fd from the programs this process starts. Nothing is called for
+ *         @c OTELNET_SOCKET_INVALID: the error the caller reads next is still the failure's. */
+static void socket_no_inherit(otelnet_socket_fd_t fd) {
+#if defined(_WIN32)
+  if (fd != OTELNET_SOCKET_INVALID) {
+    (void)SetHandleInformation((HANDLE)fd, HANDLE_FLAG_INHERIT, 0U);
+  }
+#elif defined(ESP_PLATFORM)
+  (void)fd; /* no programs to start */
+#else
+  if (fd != OTELNET_SOCKET_INVALID) {
+    int flags = fcntl(fd, F_GETFD, 0);
+
+    if (flags >= 0) {
+      (void)fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+    }
+  }
+#endif
+}
+
 /** @brief Close a socket. */
 static void socket_close_raw(otelnet_socket_fd_t fd) {
 #if defined(_WIN32)
@@ -517,7 +613,8 @@ static bool socket_nonblocking(otelnet_socket_fd_t fd) {
 }
 
 /**
- * @brief Set up a connected socket: non-blocking, no Nagle delay, keepalive, no SIGPIPE.
+ * @brief Set up a connected socket: non-blocking, no Nagle delay, urgent data in the stream,
+ *        keepalive, no SIGPIPE.
  * @return false when it can't be made non-blocking (it would block the session).
  */
 static bool socket_setup(otelnet_socket_fd_t fd) {
@@ -526,10 +623,17 @@ static bool socket_setup(otelnet_socket_fd_t fd) {
   BOOL on = TRUE;
 
   (void)setsockopt((SOCKET)fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&on, (int)sizeof(on));
+  /* A Synch's DM, sent as urgent data, is decoded in its place (not taken out of the stream,
+   * leaving IAC to swallow the byte after it). */
+  (void)setsockopt((SOCKET)fd, SOL_SOCKET, SO_OOBINLINE, (const char *)&on, (int)sizeof(on));
 #else
   int on = 1;
 
   (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, (socklen_t)sizeof(on));
+#if !defined(ESP_PLATFORM)
+  /* As on Windows. lwIP has no out-of-band data: urgent data stays in the stream there. */
+  (void)setsockopt(fd, SOL_SOCKET, SO_OOBINLINE, &on, (socklen_t)sizeof(on));
+#endif
 #if !defined(MSG_NOSIGNAL)
   /* macOS: the socket itself never raises SIGPIPE. */
   (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, (socklen_t)sizeof(on));
@@ -569,11 +673,9 @@ static void socket_keepalive(otelnet_socket_fd_t fd) {
   (void)setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, (socklen_t)sizeof(on));
 #if defined(TCP_KEEPIDLE)
   (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, (socklen_t)sizeof(idle));
-#elif defined(TCP_KEEPALIVE)
+#else
   /* macOS: the idle time's name there. */
   (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idle, (socklen_t)sizeof(idle));
-#else
-#error "No TCP keepalive idle time on this system"
 #endif
   (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, (socklen_t)sizeof(interval));
   (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, (socklen_t)sizeof(count));
@@ -633,27 +735,34 @@ static uint64_t socket_now_ms(void) {
   return now;
 }
 
-/** @brief Sleep @p ms milliseconds. */
+/** @brief Sleep @p ms milliseconds (0: give up the rest of the time slice). */
 static void socket_sleep_ms(uint32_t ms) {
-#if defined(_WIN32)
-  Sleep((DWORD)ms);
-#elif defined(ESP_PLATFORM)
-  (void)usleep((useconds_t)ms * 1000U);
-#else
-  struct timespec ts;
+  uint32_t left = ms;
 
-  ts.tv_sec = (time_t)(ms / 1000U);
-  ts.tv_nsec = (long)((ms % 1000U) * 1000000U);
-  (void)nanosleep(&ts, NULL);
+  do {
+    uint32_t piece = (left > OTELNET_SOCKET_SLEEP_MAX_MS) ? OTELNET_SOCKET_SLEEP_MAX_MS : left;
+#if defined(_WIN32)
+    Sleep((DWORD)piece);
+#elif defined(ESP_PLATFORM)
+    (void)usleep((useconds_t)(piece * 1000U));
+#else
+    struct timespec ts;
+
+    ts.tv_sec = (time_t)(piece / 1000U);
+    ts.tv_nsec = (long)((piece % 1000U) * 1000000U);
+    (void)nanosleep(&ts, NULL);
 #endif
+    left -= piece;
+  } while (left > 0U);
 }
 
 /**
- * @brief Wait until @p fd is readable (or writable, @p write), or @p timeout_ms has passed.
- *        An error or the peer's close counts as ready: the next call on the socket reports it.
+ * @brief Wait until @p fd has what @p what asks for, or @p timeout_ms has passed. An error or
+ *        the peer's close counts as ready: the next call on the socket reports it.
  * @return 1 when ready, 0 on timeout (or a signal), -1 when the wait failed.
  */
-static int32_t socket_wait_fd(otelnet_socket_fd_t fd, bool write, uint32_t timeout_ms) {
+static int32_t socket_wait_fd(otelnet_socket_fd_t fd, socket_wait_for_t what,
+                              uint32_t timeout_ms) {
   int32_t rc;
 #if defined(_WIN32)
   fd_set wanted;
@@ -664,17 +773,25 @@ static int32_t socket_wait_fd(otelnet_socket_fd_t fd, bool write, uint32_t timeo
   FD_ZERO(&wanted);
   FD_ZERO(&failed);
   FD_SET((SOCKET)fd, &wanted);
-  FD_SET((SOCKET)fd, &failed); /* a failed connect() is reported here, not as writable */
+  FD_SET((SOCKET)fd, &failed);
   tv.tv_sec = (long)(timeout_ms / 1000U);
   tv.tv_usec = (long)((timeout_ms % 1000U) * 1000U);
-  found = write ? select(0, NULL, &wanted, &failed, &tv) : select(0, &wanted, NULL, &failed, &tv);
+  if (what == SOCKET_FOR_INPUT) {
+    found = select(0, &wanted, NULL, NULL, &tv);
+  } else if (what == SOCKET_FOR_ROOM) {
+    found = select(0, NULL, &wanted, NULL, &tv);
+  } else {
+    /* A failed connect() is reported among the exceptions, not as writable. Only a connect
+     * looks there: unread urgent data is reported there too, and would end every wait. */
+    found = select(0, NULL, &wanted, &failed, &tv);
+  }
   rc = (found > 0) ? 1 : (((found == 0) || socket_interrupted()) ? 0 : -1);
 #else
   struct pollfd pfd;
   int found;
 
   pfd.fd = fd;
-  pfd.events = write ? POLLOUT : POLLIN;
+  pfd.events = (what == SOCKET_FOR_INPUT) ? POLLIN : POLLOUT;
   pfd.revents = 0;
   found = poll(&pfd, 1U, (timeout_ms > 0x7FFFFFFFU) ? 0x7FFFFFFF : (int)timeout_ms);
   rc = (found > 0) ? 1 : (((found == 0) || socket_interrupted()) ? 0 : -1);
@@ -689,12 +806,7 @@ static int32_t socket_wait_fd(otelnet_socket_fd_t fd, bool write, uint32_t timeo
  */
 static otelnet_socket_fd_t socket_try_connect(const struct addrinfo *ai, uint64_t deadline) {
   otelnet_socket_fd_t result = OTELNET_SOCKET_INVALID;
-#if defined(_WIN32)
-  otelnet_socket_fd_t fd =
-      (otelnet_socket_fd_t)socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-#else
-  otelnet_socket_fd_t fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-#endif
+  otelnet_socket_fd_t fd = socket_open(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
 
   if (fd != OTELNET_SOCKET_INVALID) {
     bool ok = socket_setup(fd);
@@ -705,11 +817,20 @@ static otelnet_socket_fd_t socket_try_connect(const struct addrinfo *ai, uint64_
 #endif
 
     if (ok && !started) {
-      /* Non-blocking: the connection completes in the background. */
-      uint64_t now = socket_now_ms();
+      /* Non-blocking: the connection completes in the background. It is checked at least
+       * once (a deadline already passed: without waiting); a wait a signal cut short goes
+       * on for the time left. */
+      int32_t ready = 0;
+      bool waiting = socket_in_progress();
 
-      ok = socket_in_progress() && (now < deadline) &&
-           (socket_wait_fd(fd, true, (uint32_t)(deadline - now)) > 0) && (socket_error(fd) == 0);
+      while (waiting) {
+        uint64_t now = socket_now_ms();
+        uint32_t left = (now < deadline) ? (uint32_t)(deadline - now) : 0U;
+
+        ready = socket_wait_fd(fd, SOCKET_FOR_CONNECT, left);
+        waiting = (ready == 0) && (socket_now_ms() < deadline);
+      }
+      ok = (ready > 0) && (socket_error(fd) == 0);
     }
     if (ok) {
       result = fd;
@@ -798,7 +919,8 @@ static int32_t socket_send(void *ctx, const uint8_t *buf, size_t len) {
       uint64_t now = socket_now_ms();
 
       /* No room: wait for the peer to take some, within the call's deadline. */
-      ok = (now < deadline) && (socket_wait_fd(conn->fd, true, (uint32_t)(deadline - now)) >= 0);
+      ok = (now < deadline) &&
+           (socket_wait_fd(conn->fd, SOCKET_FOR_ROOM, (uint32_t)(deadline - now)) >= 0);
     } else {
       ok = false; /* the peer is gone, or another error */
     }

@@ -86,15 +86,17 @@ class Client:
 
     def send_key(self, key):
         """Send one key, then flush: with LINEMODE's TRAPSIG a trapped character as its
-        command (and DO TIMING-MARK for FLUSHOUT); any other key as data."""
+        command (and DO TIMING-MARK for FLUSHOUT); any other key as data. ERR for a key
+        outside 0..255."""
         rc = core.ERR
-        cmd, flags = opt_linemode.trap(self.t, key)
-        if cmd != 0:
-            rc = self.t.send_command(cmd)
-            if rc == core.OK and (flags & op.SLC_FLUSHOUT) != 0:
-                rc = self.t.send_timing_mark()
-        elif self.t.write(bytes((key,))) == 1:
-            rc = self.t.flush()
+        if 0 <= key <= 0xFF:
+            cmd, flags = opt_linemode.trap(self.t, key)
+            if cmd != 0:
+                rc = self.t.send_command(cmd)
+                if rc == core.OK and (flags & op.SLC_FLUSHOUT) != 0:
+                    rc = self.t.send_timing_mark()
+            elif self.t.write(bytes((key,))) == 1:
+                rc = self.t.flush()
         return rc
 
     def send_command(self, cmd):

@@ -36,7 +36,7 @@ def _on_change(t, state, local, on):
 
 
 def _on_sb(t, state, data):
-    if not t.remote_enabled(op.OPT_NAWS):
+    if not t._sb_remote(op.OPT_NAWS):
         t._warn(core.WARN_SB_NOT_ON, op.OPT_NAWS)
     elif len(data) < 4:
         t._warn(core.WARN_SB_MALFORMED, op.OPT_NAWS)

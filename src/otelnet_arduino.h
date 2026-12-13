@@ -13,8 +13,9 @@
  * **Sending** waits for room, but gives up once the whole call has taken
  * @c OTELNET_ARDUINO_SEND_DEADLINE_MS, progress or not, so a client that stops reading ends its
  * session. On the ESP32 the port sends on the connection's socket without blocking; on the
- * Pico W it writes only what the stack has room for; the UNO R4's WiFi module applies its own
- * timeout to each write, and the deadline is checked between writes.
+ * Pico W it writes only what the stack has room for, and bounds the core's own wait by the
+ * time left; the UNO R4's WiFi module applies its own timeout to each write, and the deadline
+ * is checked between writes.
  *
  * **Connections** get no Nagle delay (except on the UNO R4, whose core can't turn it off) and
  * TCP keepalive where the core offers it (ESP32, Pico W), so a client that vanished is dropped.

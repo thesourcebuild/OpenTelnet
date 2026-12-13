@@ -33,7 +33,9 @@ extern "C" {
 
 /** @brief XDISPLOC state, owned by the caller. */
 typedef struct {
-  const char *display; /**< Our X display, "<host>:<dispnum>[.<screennum>]" (RFC 1096). */
+  const char *display; /**< Our X display, "<host>:<dispnum>[.<screennum>]" (RFC 1096): set,
+                            not empty, since an IS without one is malformed. A terminal with
+                            no X display doesn't register XDISPLOC for our side. */
 } otelnet_xdisploc_t;
 
 /*=======================================================================================

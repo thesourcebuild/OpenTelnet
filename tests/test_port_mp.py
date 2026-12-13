@@ -1,7 +1,8 @@
 """
 The MicroPython port over loopback, in one process: the same cases, under the same names, as
 tests/test_otelnet_socket.c, on MicroPython's unix port. OpenTelnet's server role on accepted
-connections, its client role on connected ones.
+connections, its client role on connected ones. Not here: urgent data (the unix port names
+neither MSG_OOB nor SO_OOBINLINE) and inheritance (MicroPython starts no programs).
 """
 
 import sys
@@ -11,16 +12,18 @@ _HERE = __file__.replace("\\", "/").rsplit("/", 1)[0] if "/" in __file__.replace
 sys.path.insert(0, _HERE)
 sys.path.insert(0, _HERE + "/../micropython")
 
+if sys.implementation.name != "micropython":
+    # The MicroPython port uses MicroPython's select and time: under pytest on CPython the
+    # module is skipped before it is imported.
+    import pytest  # noqa: E402
+
+    pytest.skip("MicroPython only: run it on the unix port", allow_module_level=True)
+
 from harness import run_tests  # noqa: E402
 from otelnet import client as client_mod  # noqa: E402
 from otelnet import core, opt_naws  # noqa: E402
 from otelnet import server as server_mod  # noqa: E402
 import otelnet_port_mp as port  # noqa: E402
-
-if sys.implementation.name != "micropython":
-    import pytest  # noqa: E402
-
-    pytestmark = pytest.mark.skip(reason="MicroPython only: run it on the unix port")
 
 # The ports tried for the listener (MicroPython can't say which port 0 picked)
 FIRST_PORT = 23400
@@ -47,7 +50,7 @@ class Pair:
     the connecting end, and what each has read."""
 
     def __init__(self, listener, width):
-        self.events = []  # the server's window events
+        self.events = []  # the server's window events and warnings
         self.s_got = bytearray()
         self.c_got = bytearray()
         self.s_ended = False
@@ -68,6 +71,8 @@ class Pair:
     def _record(self, t, ev):
         if ev.type == core.EV_WINDOW:
             self.events.append("W%dx%d" % (ev.window_width, ev.window_height))
+        elif ev.type == core.EV_WARNING:
+            self.events.append("warning %d" % ev.warning_code)
 
     def pump(self, s_want, c_want, timeout_ms):
         """Read both ends until the server has s_want bytes and the client c_want, or
@@ -170,6 +175,10 @@ def test_socket_connect_timeout():
     start = time.ticks_ms()
     assert port.connect("127.0.0.1", number, 3000) is None
     assert _ms_since(start) < 3500
+    # 0 only checks: an address that doesn't answer at once fails at once
+    start = time.ticks_ms()
+    assert port.connect("192.0.2.1", 9, 0) is None
+    assert _ms_since(start) < 500
 
 
 def test_socket_write_after_peer_closed():
@@ -224,13 +233,21 @@ def test_socket_wait_any():
     assert pairs[1].cli.t.write(b"q") == 1
     assert port.wait_any(conns, 2000) == 1
     assert [c.ready for c in conns[:4]] == [False, False, True, False]
-    # Decoded but not taken on one, new input on another: both, at once
+    # Decoded but not taken on one, new input on another: both, at once. Each wait returns at
+    # once (input is decoded); they are asked again until the new input has arrived
     assert pairs[1].srv.t.available() == 1
     assert pairs[2].cli.t.write(b"z") == 1
-    time.sleep_ms(50)
-    start = time.ticks_ms()
-    assert port.wait_any(conns, 5000) == 2
-    assert _ms_since(start) < 100
+    begin = time.ticks_ms()
+    found = 0
+    slowest = 0
+    while found != 2 and _ms_since(begin) < 2000:
+        start = time.ticks_ms()
+        found = port.wait_any(conns, 5000)
+        slowest = max(slowest, _ms_since(start))
+        if found != 2:
+            time.sleep_ms(2)
+    assert found == 2
+    assert slowest < 100, slowest
     assert [c.ready for c in conns[1:4]] == [False, True, True]
     assert pairs[1].srv.t.read() == ord("q")
     pairs[2].pump(1, 0, 1000)
@@ -334,6 +351,52 @@ def test_mp_keepalive_probes_a_silent_peer():
         time.sleep_ms(120)
         assert p.sconn.wait(0) == 0
         assert _raw(p.cconn.sock, 50) == b""
+        p.close()
+        listener.close()
+    finally:
+        port.KEEPALIVE_IDLE_MS = idle
+        port.KEEPALIVE_INTERVAL_MS = interval
+
+
+def _fill(sock):
+    """Send on sock, past OpenTelnet, until neither it nor its peer (which doesn't read) has
+    room left."""
+    chunk = b"x" * 4096
+    sent = 1
+    while sent > 0:
+        sent = 0
+        more = True
+        while more:
+            try:
+                n = sock.send(chunk)
+            except OSError:
+                n = 0
+            sent += n
+            more = n > 0
+        time.sleep_ms(20)
+
+
+def test_mp_keepalive_probe_never_waits():
+    idle = port.KEEPALIVE_IDLE_MS
+    interval = port.KEEPALIVE_INTERVAL_MS
+    port.KEEPALIVE_IDLE_MS = 200
+    port.KEEPALIVE_INTERVAL_MS = 100
+    try:
+        listener = _listener()
+        p = Pair(listener, 80)
+        p.settle(100)
+        # Silent for longer than the idle time, and no room for the probe (the client never
+        # reads): it isn't sent, the wait doesn't wait for room (it would hold every other
+        # session), and the connection goes on
+        _fill(p.sconn.sock)
+        time.sleep_ms(250)
+        _fill(p.sconn.sock)  # what was taken meanwhile
+        start = time.ticks_ms()
+        assert p.sconn.wait(0) == 0
+        assert _ms_since(start) < 100
+        assert port.wait_any([p.sconn], 0) == 0
+        assert _ms_since(start) < 100
+        assert p.srv.t.available() == 0
         p.close()
         listener.close()
     finally:

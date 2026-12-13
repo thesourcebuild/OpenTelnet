@@ -26,6 +26,7 @@ static const char *const s_lflow_names[] = {"OFF", "ON", "RESTART-ANY", "RESTART
 static size_t log_put(char *out, size_t size, size_t used, const char *s);
 static void log_describe(const otelnet_event_t *ev, char *line, size_t size);
 static void log_print(example_log_t *log, const char *line);
+static void log_window(example_log_t *log);
 
 void example_log_init(example_log_t *log, example_print_fn print, void *print_ctx,
                       example_now_fn now_ms, const char *prefix) {
@@ -34,8 +35,9 @@ void example_log_init(example_log_t *log, example_print_fn print, void *print_ct
     log->print_ctx = print_ctx;
     log->now_ms = now_ms;
     log->prefix = prefix;
-    log->warned = false;
-    log->warning_ms = 0U;
+    log->started = false;
+    log->window_ms = 0U;
+    log->lines = 0U;
     log->skipped = 0U;
   }
 }
@@ -50,29 +52,20 @@ void example_log_event(example_log_t *log, const otelnet_event_t *ev) {
   char line[EXAMPLE_LOG_LINE];
 
   if (log != NULL && ev != NULL) {
-    if (ev->type != OTELNET_EV_WARNING) {
+    log_window(log);
+    if (log->lines < EXAMPLE_LOG_BURST) {
+      log->lines++;
       log_describe(ev, line, sizeof(line));
       log_print(log, line);
     } else {
-      uint32_t now = log->now_ms();
-
-      if (!log->warned || (uint32_t)(now - log->warning_ms) >= EXAMPLE_LOG_WARNING_MS) {
-        size_t used;
-
-        log_describe(ev, line, sizeof(line));
-        used = strlen(line);
-        if (log->skipped > 0U) {
-          (void)snprintf(&line[used], sizeof(line) - used, " (%lu more not shown)",
-                         (unsigned long)log->skipped);
-        }
-        log_print(log, line);
-        log->warned = true;
-        log->warning_ms = now;
-        log->skipped = 0U;
-      } else {
-        log->skipped++;
-      }
+      log->skipped++;
     }
+  }
+}
+
+void example_log_poll(example_log_t *log) {
+  if (log != NULL) {
+    log_window(log);
   }
 }
 
@@ -219,12 +212,30 @@ static void log_describe(const otelnet_event_t *ev, char *line, size_t size) {
     break;
   case OTELNET_EV_WARNING:
     (void)snprintf(line, size, "warning %s%s%s", otelnet_warning_name(ev->warning.code),
-                   (ev->warning.option != 0U) ? ", option " : "",
-                   (ev->warning.option != 0U) ? otelnet_option_name(ev->warning.option) : "");
+                   ev->warning.has_option ? ", option " : "",
+                   ev->warning.has_option ? otelnet_option_name(ev->warning.option) : "");
     break;
   default:
     (void)snprintf(line, size, "event %u", (unsigned)ev->type);
     break;
+  }
+}
+
+/** @brief A new window once the last is over: report what it didn't show, and count afresh. */
+static void log_window(example_log_t *log) {
+  uint32_t now = log->now_ms();
+
+  if (!log->started || (uint32_t)(now - log->window_ms) >= EXAMPLE_LOG_WINDOW_MS) {
+    if (log->skipped > 0U) {
+      char line[40];
+
+      (void)snprintf(line, sizeof(line), "(%lu events not shown)", (unsigned long)log->skipped);
+      log_print(log, line);
+      log->skipped = 0U;
+    }
+    log->started = true;
+    log->window_ms = now;
+    log->lines = 0U;
   }
 }
 

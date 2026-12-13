@@ -89,6 +89,31 @@ def test_core_enums_match():
         assert getattr(core, name) == value, name
 
 
+def test_other_constants_match():
+    """The numbers outside otelnet_opcodes.h and otelnet_core.h that both sides have: the RFC
+    1143 states and the offer's bound (otelnet_internal.h), the roles' option slots, and
+    LINEMODE's mask size and known modes."""
+    from otelnet import client as client_mod
+    from otelnet import opt_linemode
+    from otelnet import server as server_mod
+
+    internal = c_defines(read("otelnet_internal.h"), "OTELNET_")
+    for name in ("Q_NO", "Q_YES", "Q_WANTNO", "Q_WANTYES", "Q_STATE", "Q_STARTED", "Q_REPORTED",
+                 "Q_OPPOSITE"):
+        assert getattr(core, name) == internal[name], name
+    assert core.OFFER_MAX == internal["I_OFFER_MAX"]
+    assert server_mod.SLOTS == c_defines(read("otelnet_server.h"), "OTELNET_")["SERVER_SLOTS"]
+    assert client_mod.SLOTS == c_defines(read("otelnet_client.h"), "OTELNET_")["CLIENT_SLOTS"]
+    linemode_h = read("otelnet_opt_linemode.h")
+    assert opt_linemode.FORWARDMASK_SIZE == \
+        c_defines(linemode_h, "OTELNET_LM_")["FORWARDMASK_SIZE"]
+    known = re.search(r"#define OTELNET_LM_MODE_KNOWN\s*\\?\s*\(([^)]*)\)", linemode_h).group(1)
+    flags = 0
+    for name in re.findall(r"OTELNET_(LM_MODE_\w+)", known):
+        flags |= getattr(op, name)
+    assert opt_linemode.MODE_KNOWN == flags
+
+
 def test_event_fields_match():
     """Python's Event has C's otelnet_event_t members as <member>_<field>; a pointer and
     length (otelnet_bytes_t) are one bytes field."""
@@ -126,3 +151,33 @@ def test_stubs_match_modules():
             extra = {n for n in declared if not hasattr(mod, n)} | (aliases & public)
             assert not missing, "%s lacks %s" % (file, sorted(missing))
             assert not extra, "%s names %s, which the module hasn't" % (file, sorted(extra))
+
+
+def test_stub_classes_match_their_classes():
+    """Inside each class of a .pyi: the public methods are the class's, and each declared
+    attribute exists on an instance (where one can be made without arguments, or Event's
+    type; never a port's, which wraps a socket)."""
+    pkg = os.path.join(ROOT, "python", "otelnet")
+    for file in sorted(os.listdir(pkg)):
+        if file.endswith(".pyi") and file != "__init__.pyi":
+            mod = importlib.import_module("otelnet." + file[:-4])
+            with open(os.path.join(pkg, file), encoding="utf-8") as f:
+                stub = f.read()
+            for m in re.finditer(r"(?m)^class (\w+)\b[^\n]*:\n((?:(?:    [^\n]*)?\n)+)", stub):
+                name, body = m.group(1), m.group(2)
+                cls = getattr(mod, name)
+                methods = set(re.findall(r"(?m)^    def ([A-Za-z]\w*)\(", body))
+                actual = {n for n, v in vars(cls).items() if not n.startswith("_") and
+                          (callable(v) or isinstance(v, (staticmethod, classmethod, property)))}
+                where = "%s: class %s" % (file, name)
+                assert methods == actual, "%s: methods %s" % (where, sorted(methods ^ actual))
+                instance = None
+                for args in ((), (0,)) if not file.startswith("port_") else ():
+                    if instance is None:
+                        try:
+                            instance = cls(*args)
+                        except TypeError:
+                            instance = None
+                if instance is not None:
+                    for attr in re.findall(r"(?m)^    ([A-Za-z]\w*)\s*:", body):
+                        assert hasattr(instance, attr), "%s lacks attribute %s" % (where, attr)

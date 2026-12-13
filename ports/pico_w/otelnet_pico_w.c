@@ -49,7 +49,9 @@ static void pico_setup(otelnet_pico_conn_t *conn, struct tcp_pcb *pcb);
 static void pico_detach(struct tcp_pcb *pcb);
 static err_t pico_close_pcb(struct tcp_pcb *pcb);
 static void pico_start_connect(otelnet_pico_conn_t *conn);
-static void pico_ring_put(otelnet_pico_conn_t *conn, const struct pbuf *p);
+static void pico_recved(struct tcp_pcb *pcb, size_t len);
+static void pico_drop_input(otelnet_pico_conn_t *conn);
+static void pico_ring_fill(otelnet_pico_conn_t *conn);
 static size_t pico_ring_take(otelnet_pico_conn_t *conn, uint8_t *dst, size_t max);
 static err_t pico_recv_cb(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err);
 static void pico_err_cb(void *arg, err_t err);
@@ -189,12 +191,11 @@ void otelnet_pico_close(otelnet_pico_conn_t *conn) {
       conn->t = NULL;
     }
     cyw43_arch_lwip_begin();
+    pico_drop_input(conn); /* first: input not taken would make tcp_close() reset */
     if (conn->pcb != NULL) {
       (void)pico_close_pcb(conn->pcb); /* nothing calls back into conn afterwards */
       conn->pcb = NULL;
     }
-    conn->head = 0U;
-    conn->count = 0U;
     conn->peer_closed = false;
     conn->open = false;
     conn->state = PICO_STATE_IDLE;
@@ -374,18 +375,74 @@ static void pico_start_connect(otelnet_pico_conn_t *conn) {
   }
 }
 
-/** @brief Append all of @p p to the ring; the caller checked that it fits. */
-static void pico_ring_put(otelnet_pico_conn_t *conn, const struct pbuf *p) {
-  size_t tail = (conn->head + conn->count) % conn->ring_size;
-  size_t to_end = conn->ring_size - tail;
-  u16_t first = (p->tot_len < to_end) ? p->tot_len : (u16_t)to_end;
+/** @brief Acknowledge @p len received bytes, which reopens the window (lwIP lock held). */
+static void pico_recved(struct tcp_pcb *pcb, size_t len) {
+  size_t left = len;
 
-  (void)pbuf_copy_partial(p, &conn->ring[tail], first, 0U);
-  if (first < p->tot_len) {
-    /* The rest wraps around to the start of the ring. */
-    (void)pbuf_copy_partial(p, conn->ring, (u16_t)(p->tot_len - first), first);
+  while (left > 0U) {
+    u16_t n = (u16_t)((left > PICO_U16_MAX) ? PICO_U16_MAX : left);
+
+    tcp_recved(pcb, n);
+    left -= n;
   }
-  conn->count += p->tot_len;
+}
+
+/**
+ * @brief Drop the input not taken: the ring's, the held packet's, and the packet lwIP kept
+ *        back. While the connection is there it is acknowledged, so the window is fully open
+ *        again: lwIP's tcp_close() resets a connection with input not taken, and drops the
+ *        output still queued (lwIP lock held).
+ */
+static void pico_drop_input(otelnet_pico_conn_t *conn) {
+  size_t pending = conn->count;
+
+  if (conn->held != NULL) {
+    pending += (size_t)conn->held->tot_len - conn->held_off;
+    (void)pbuf_free(conn->held);
+    conn->held = NULL;
+    conn->held_off = 0U;
+  }
+  if (conn->pcb != NULL) {
+    const struct pbuf *refused = conn->pcb->refused_data;
+
+    if (refused != NULL) {
+      /* A FIN it carries takes a place in the window too. */
+      pending += (size_t)refused->tot_len +
+                 (((refused->flags & PBUF_FLAG_TCP_FIN) != 0U) ? 1U : 0U);
+      (void)tcp_shutdown(conn->pcb, 1, 0); /* frees it; the receive side closes anyway */
+    }
+    pico_recved(conn->pcb, pending);
+  }
+  conn->head = 0U;
+  conn->count = 0U;
+}
+
+/**
+ * @brief Move what fits of the held packet into the ring, and free the packet once all of it
+ *        is in. It is held only while the ring is full (lwIP lock held).
+ */
+static void pico_ring_fill(otelnet_pico_conn_t *conn) {
+  if (conn->held != NULL) {
+    size_t tail = (conn->head + conn->count) % conn->ring_size;
+    size_t room = conn->ring_size - conn->count;
+    size_t left = (size_t)conn->held->tot_len - conn->held_off;
+    size_t n = (left < room) ? left : room;
+    size_t first = (n < (conn->ring_size - tail)) ? n : (conn->ring_size - tail);
+
+    (void)pbuf_copy_partial(conn->held, &conn->ring[tail], (u16_t)first, conn->held_off);
+    if (first < n) {
+      /* The rest wraps around to the start of the ring. */
+      (void)pbuf_copy_partial(conn->held, conn->ring, (u16_t)(n - first),
+                              (u16_t)(conn->held_off + first));
+    }
+    conn->count += n;
+    conn->held_off = (uint16_t)(conn->held_off + n);
+    if (conn->held_off == conn->held->tot_len) {
+      (void)pbuf_free(conn->held);
+      conn->held = NULL;
+      conn->held_off = 0U;
+    }
+  }
 }
 
 /** @brief Move up to @p max of the oldest bytes of the ring to @p dst. */
@@ -405,7 +462,9 @@ static size_t pico_ring_take(otelnet_pico_conn_t *conn, uint8_t *dst, size_t max
 
 /**
  * @brief Received data: copied into the ring, and the packet buffers freed at once (their
- *        pool is shared with every received frame). The window reopens as it is taken.
+ *        pool is shared with every received frame). A packet that doesn't fit is held, and
+ *        moves in as the ring drains; while it is held, the next one is refused, and lwIP
+ *        delivers it again later. The window reopens as the bytes are taken.
  */
 static err_t pico_recv_cb(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) {
   otelnet_pico_conn_t *conn = (otelnet_pico_conn_t *)arg;
@@ -421,12 +480,14 @@ static err_t pico_recv_cb(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t 
   } else if (p == NULL) {
     /* The peer closed its side: reported once what it sent has been taken. */
     conn->peer_closed = true;
-  } else if (p->tot_len > (conn->ring_size - conn->count)) {
-    /* More than the ring holds now: refused, lwIP delivers it again later. */
+  } else if (conn->held != NULL) {
+    /* The ring is full, and a packet already waits: refused, lwIP keeps it. */
     rc = ERR_MEM;
   } else {
-    pico_ring_put(conn, p);
-    (void)pbuf_free(p);
+    /* Taken (ERR_OK: the packet is the port's to free): what fits goes into the ring now. */
+    conn->held = p;
+    conn->held_off = 0U;
+    pico_ring_fill(conn);
   }
 
   return rc;
@@ -442,7 +503,7 @@ static void pico_err_cb(void *arg, err_t err) {
   (void)err;
   if (conn != NULL) {
     conn->pcb = NULL;
-    conn->count = 0U;
+    pico_drop_input(conn);
     if (conn->state != PICO_STATE_CONNECTED) {
       conn->state = PICO_STATE_FAILED;
     }
@@ -553,6 +614,7 @@ static int32_t pico_recv(void *ctx, uint8_t *buf, size_t max) {
   if (conn->count > 0U) {
     size_t taken = pico_ring_take(conn, buf, (max > PICO_U16_MAX) ? PICO_U16_MAX : max);
 
+    pico_ring_fill(conn); /* the held packet moves into the room made */
     if (conn->pcb != NULL) {
       tcp_recved(conn->pcb, (u16_t)taken);
     }
@@ -571,7 +633,8 @@ static int32_t pico_recv(void *ctx, uint8_t *buf, size_t max) {
  * @brief Queue all of @p buf for sending, waiting while lwIP's send buffer is full, until
  *        @c OTELNET_PICO_SEND_DEADLINE_MS has passed since the call began. The lock is taken
  *        for each attempt and released while waiting: the acknowledgements that free room
- *        are processed in the background under it.
+ *        are processed in the background under it (with the poll architecture, by polling
+ *        here).
  * @return @p len, or @c OTELNET_ERR.
  */
 static int32_t pico_send(void *ctx, const uint8_t *buf, size_t len) {
@@ -590,8 +653,10 @@ static int32_t pico_send(void *ctx, const uint8_t *buf, size_t len) {
     } else {
       size_t room = tcp_sndbuf(conn->pcb);
       size_t left = len - sent;
+      size_t fits = (left < room) ? left : room;
 
-      chunk = (u16_t)((left < room) ? left : room);
+      /* With LWIP_WND_SCALE the room can pass 64 KiB. */
+      chunk = (u16_t)((fits > PICO_U16_MAX) ? PICO_U16_MAX : fits);
       if (chunk > 0U) {
         err = tcp_write(conn->pcb, &buf[sent], chunk, TCP_WRITE_FLAG_COPY);
       }
@@ -607,7 +672,13 @@ static int32_t pico_send(void *ctx, const uint8_t *buf, size_t len) {
       sent += chunk;
     } else if (err == ERR_MEM &&
                (uint32_t)(pico_now_ms() - start) < OTELNET_PICO_SEND_DEADLINE_MS) {
-      sleep_ms(1U); /* wait for the peer to acknowledge (lock released) */
+      /* Wait for the peer to acknowledge (lock released). */
+#if defined(PICO_CYW43_ARCH_POLL) && PICO_CYW43_ARCH_POLL
+      cyw43_arch_poll(); /* nothing runs lwIP in the background: the ACK is taken in here */
+      cyw43_arch_wait_for_work_until(make_timeout_time_ms(1U));
+#else
+      sleep_ms(1U);
+#endif
     } else {
       ok = false; /* the peer stopped reading, or another error */
     }
@@ -616,13 +687,20 @@ static int32_t pico_send(void *ctx, const uint8_t *buf, size_t len) {
   return ok ? (int32_t)len : OTELNET_ERR;
 }
 
-/** @brief Hand the queued output to lwIP for sending now. */
+/**
+ * @brief Hand the queued output to lwIP for sending now. An error from tcp_output() is not
+ *        the connection's end: lwIP keeps the output queued and sends it on a later output
+ *        (no route while the WiFi link is down, the driver or the pool short of buffers). A
+ *        connection that has gone is reported by lwIP (@c pico_err_cb()).
+ * @return 0, or @c OTELNET_ERR when the connection has gone.
+ */
 static int32_t pico_flush(void *ctx) {
   otelnet_pico_conn_t *conn = (otelnet_pico_conn_t *)ctx;
   int32_t rc = OTELNET_ERR;
 
   cyw43_arch_lwip_begin();
-  if (conn->pcb != NULL && tcp_output(conn->pcb) == ERR_OK) {
+  if (conn->pcb != NULL) {
+    (void)tcp_output(conn->pcb);
     rc = OTELNET_OK;
   }
   cyw43_arch_lwip_end();

@@ -40,28 +40,23 @@ def _on_change(t, state, local, on):
 
 
 def _on_sb(t, state, data):
-    if len(data) == 1 and data[0] == op.SB_SEND:
-        if t.local_enabled(op.OPT_TSPEED):
-            text = ("%d,%d" % (state.tx & 0xFFFFFFFF, state.rx & 0xFFFFFFFF)).encode()
-            t._send_sb(op.OPT_TSPEED, op.SB_IS, text, True)
-        else:
-            t._warn(core.WARN_SB_NOT_ON, op.OPT_TSPEED)
-    elif len(data) >= 1 and data[0] == op.SB_IS:
+    # An IS's speeds must parse
+    what = t._send_or_is(op.OPT_TSPEED, data, 1)
+    if what == op.SB_SEND:
+        text = ("%d,%d" % (state.tx & 0xFFFFFFFF, state.rx & 0xFFFFFFFF)).encode()
+        t._send_sb(op.OPT_TSPEED, op.SB_IS, text, True)
+    elif what == op.SB_IS:
         text = bytes(data[1:])
         comma = text.find(b",")
         tx = _number(text[:comma]) if comma >= 0 else -1
         rx = _number(text[comma + 1:]) if comma >= 0 else -1
-        if not t.remote_enabled(op.OPT_TSPEED):
-            t._warn(core.WARN_SB_NOT_ON, op.OPT_TSPEED)
-        elif tx < 0 or rx < 0:
+        if tx < 0 or rx < 0:
             t._warn(core.WARN_SB_MALFORMED, op.OPT_TSPEED)
         else:
             ev = core.Event(core.EV_TSPEED)
             ev.tspeed_tx = tx
             ev.tspeed_rx = rx
             t._emit(ev)
-    else:
-        t._warn(core.WARN_SB_MALFORMED, op.OPT_TSPEED)
 
 
 # min_sb: the option byte, IS and "4294967295,4294967295".

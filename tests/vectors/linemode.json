@@ -36,7 +36,7 @@
       "use": [{"option": "linemode", "policy": "local"}, {"option": "lflow", "policy": "local"}],
       "steps": [
         {"call": "client_negotiate", "rc": 0, "out": "FF FB 22 FF FB 21 FF FD 03"},
-        {"in": "FF FD 21 FF FD 22", "out": "FF FA 22 03 03 22 03 08 02 04 09 02 1A 0A 02 7F 0B 02 15 11 02 1B FF F0", "events": "LFLOW 1; OPTION 33 local on; OPTION 34 local on"},
+        {"in": "FF FD 21 FF FD 22", "out": "FF FA 22 03 01 00 00 02 00 00 03 22 03 04 00 00 05 00 00 06 00 00 07 00 00 08 02 04 09 02 1A 0A 02 7F 0B 02 15 0C 00 00 0D 00 00 0E 00 00 0F 00 00 10 00 00 11 02 1B 12 00 00 13 00 00 14 00 00 15 00 00 16 00 00 17 00 00 18 00 00 19 00 00 1A 00 00 1B 00 00 1C 00 00 1D 00 00 1E 00 00 FF F0", "events": "LFLOW 1; OPTION 33 local on; OPTION 34 local on"},
         {"in": "FF FA 22 01 03 FF F0", "out": "FF FA 22 01 07 FF F0", "events": "LINEMODE MODE 3"},
         {"in": "FF FA 22 01 07 FF F0"},
         {"in": "FF FA 22 01 23 FF F0", "out": "FF FA 22 01 07 FF F0"},
@@ -99,10 +99,27 @@
       "use": [{"option": "linemode", "policy": "remote"}],
       "steps": [
         {"in": "FF FB 22", "out": "FF FD 22", "events": "OPTION 34 remote on"},
+        {"call": "linemode_get_slc", "args": [3], "rc": 0},
+        {"call": "linemode_get_slc", "args": [10], "rc": 0},
         {"in": "FF FA 22 03 03 02 04 0A 02 7F 0B 02 15 03 02 03 FF F0", "out": "FF FA 22 03 03 01 03 0A 82 7F 0B 00 00 03 82 03 FF F0", "events": "LINEMODE SLC 3 2 3; LINEMODE SLC 10 2 127"},
         {"in": "FF FA 22 03 03 01 04 FF F0", "out": "FF FA 22 03 03 00 00 FF F0", "events": "LINEMODE SLC 3 0 0"},
         {"in": "FF FA 22 03 0A 03 00 03 03 00 FF F0", "out": "FF FA 22 03 0A 02 08 03 01 03 FF F0", "events": "LINEMODE SLC 3 1 3; LINEMODE SLC 10 2 8"},
         {"in": "FF FA 22 03 0A 82 09 FF F0"},
+        {"call": "linemode_get_slc", "args": [10], "rc": 520}
+      ]
+    },
+    {
+      "sb_size": 128,
+      "name": "linemode_crossing_changes_settle_on_the_clients",
+      "rfc": "RFC 1184 section 5.5, rule 2",
+      "setup": "bare",
+      "linemode": {"slc": [[10, 2, 127]]},
+      "use": [{"option": "linemode", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 22", "out": "FF FB 22 FF FA 22 03 01 00 00 02 00 00 03 00 00 04 00 00 05 00 00 06 00 00 07 00 00 08 00 00 09 00 00 0A 02 7F 0B 00 00 0C 00 00 0D 00 00 0E 00 00 0F 00 00 10 00 00 11 00 00 12 00 00 13 00 00 14 00 00 15 00 00 16 00 00 17 00 00 18 00 00 19 00 00 1A 00 00 1B 00 00 1C 00 00 1D 00 00 1E 00 00 FF F0", "events": "OPTION 34 local on"},
+        {"call": "linemode_set_slc", "args": [10, 2, 8], "rc": 0, "out": "FF FA 22 03 0A 02 08 FF F0"},
+        {"in": "FF FA 22 03 0A 01 7F FF F0", "out": "FF FA 22 03 0A 81 7F FF F0", "events": "LINEMODE SLC 10 1 127"},
+        {"in": "FF FA 22 03 0A 82 08 FF F0", "events": "LINEMODE SLC 10 2 8"},
         {"call": "linemode_get_slc", "args": [10], "rc": 520}
       ]
     },
@@ -121,6 +138,37 @@
         {"in": "FF FA 22 FD 02 FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF 00 FF F0", "events": "WARN SB_MALFORMED 34"},
         {"in": "FF FA 22 FE 02 00 FF F0", "events": "WARN SB_MALFORMED 34"},
         {"call": "linemode_forwardmask", "bytes": "01", "rc": -1}
+      ]
+    },
+    {
+      "name": "sb_while_asked_off_linemode_waits_for_do",
+      "rfc": "RFC 1143 section 7; RFC 1184 section 2",
+      "setup": "bare",
+      "sb_size": 128,
+      "linemode": {},
+      "use": [{"option": "linemode", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [34, 1], "rc": 0, "out": "FF FB 22"},
+        {"in": "FF FA 22 01 01 FF F0", "events": "WARN SB_NOT_ON 34"},
+        {"in": "FF FD 22", "out": "FF FA 22 03 00 03 00 FF F0", "events": "OPTION 34 local on"},
+        {"call": "linemode_mode", "rc": 0}
+      ]
+    },
+    {
+      "name": "sb_while_asked_linemode_opens_once",
+      "rfc": "BSD telnet's suboption(); RFC 1184 sections 2.2 and 5.5",
+      "setup": "bare",
+      "sb_size": 128,
+      "sb_while_asked": true,
+      "linemode": {},
+      "use": [{"option": "linemode", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [34, 1], "rc": 0, "out": "FF FB 22"},
+        {"in": "FF FA 22 01 01 FF F0", "out": "FF FA 22 03 00 03 00 FF F0 FF FA 22 01 05 FF F0",
+         "events": "LINEMODE MODE 1"},
+        {"call": "linemode_mode", "rc": 0},
+        {"in": "FF FD 22", "events": "OPTION 34 local on"},
+        {"call": "linemode_mode", "rc": 1}
       ]
     }
   ]

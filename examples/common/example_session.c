@@ -104,7 +104,10 @@ int8_t example_session_poll(example_session_t *s) {
 
   if (s != NULL && !s->over) {
     otelnet_t *t = &s->srv.t;
-    int32_t a = otelnet_available(t);
+    int32_t a;
+
+    example_log_poll(&s->log);
+    a = otelnet_available(t);
 
     while (a == 1 && !s->over) {
       session_key(s, (uint8_t)otelnet_read(t));

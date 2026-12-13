@@ -87,7 +87,7 @@ static void otelnet_lflow_on_change(otelnet_t *t, void *state, bool local, bool 
 /** @brief A command from the sender of DO, while our side is on. */
 static void otelnet_lflow_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t len) {
   (void)state;
-  if (!otelnet_local_enabled(t, OTELNET_OPT_LFLOW)) {
+  if (!otelnet_i_sb_local(t, OTELNET_OPT_LFLOW)) {
     otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_LFLOW);
   } else if (len != 1U || data[0] > OTELNET_LFLOW_RESTART_XON) {
     /* RFC 1372: other commands are ignored. */

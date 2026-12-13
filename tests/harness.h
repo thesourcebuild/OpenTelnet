@@ -1,7 +1,7 @@
 /**
  * @file harness.h
  * @brief The test harness shared by OpenTelnet's C tests: a fake connection, the handler
- *        that records events as text, and the read loop OpenLibCLI's engine uses.
+ *        that records events as text, and an application's read loop.
  *
  * The fake gives the decoder the peer's bytes in pieces of at most @c chunk (down to one
  * byte per read), records what OpenTelnet sends and how often it flushes, and can fail a
@@ -123,7 +123,7 @@ void h_quiet_handler(otelnet_t *t, const otelnet_event_t *ev, void *ctx);
 /** The peer sends @p raw. */
 void h_peer_send(const uint8_t *raw, size_t n);
 
-/** Read as OpenLibCLI's engine does until everything sent is taken: the data in @p out,
+/** Read as an application does until everything sent is taken: the data in @p out,
  *  its length, or -1 on OTELNET_ERR. */
 int h_drain(uint8_t *out);
 int h_decode(const uint8_t *raw, size_t n, uint8_t *out);

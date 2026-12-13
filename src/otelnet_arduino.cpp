@@ -62,9 +62,10 @@ void otelnet_arduino_attach(otelnet_arduino_conn_t *conn, otelnet_t *t, otelnet_
     io->ctx = conn;
     io->recv = arduino_recv;
     io->send = arduino_send;
-    /* Nothing to flush: each write is handed to the TCP stack, which sends it at once.
-     * Client::flush() would only wait for the peer's acknowledgement (up to 300 ms per call
-     * on arduino-pico). */
+    /* Nothing to flush: each write is handed to the TCP stack, which sends it at once. Don't
+     * wire in Client::flush(): on arduino-pico it waits for the peer's acknowledgement (up to
+     * 300 ms per call), and on the ESP32 core 2.x, and 3.0.5 to 3.3.8, it discards the input
+     * not yet read. */
     io->flush = NULL;
   }
 }
@@ -99,7 +100,8 @@ bool otelnet_arduino_connect(otelnet_arduino_conn_t *conn, const char *host, uin
 #if defined(ARDUINO_ARCH_ESP32)
     ok = (conn->client.connect(host, port, (int32_t)timeout_ms) == 1);
 #elif defined(ARDUINO_ARCH_RP2040)
-    conn->client.setTimeout(timeout_ms); /* the name lookup's and the connect's wait */
+    /* The name lookup's and the connect's wait (the core takes less than 100 as seconds). */
+    conn->client.setTimeout((timeout_ms < 100U) ? 100U : timeout_ms);
     ok = (conn->client.connect(host, port) == 1);
 #else
     (void)timeout_ms; /* WiFiS3: the WiFi module's own timeout */
@@ -233,13 +235,17 @@ static int32_t arduino_write_some(otelnet_arduino_conn_t *conn, const uint8_t *b
     }
   }
 #elif defined(ARDUINO_ARCH_RP2040)
-  /* The core's write() restarts its timeout after any progress: write only what fits now. */
+  /* The core's write() restarts its timeout after any progress: write only what fits now.
+   * It still waits, for up to the client's timeout, when lwIP refuses even that (out of
+   * buffers, or too many segments queued): bound the wait by the time left (at least 100 ms,
+   * as the core takes less as seconds). */
   int room = conn->client.availableForWrite();
 
-  (void)left_ms;
   if (room > 0) {
-    size_t n = conn->client.write(buf, (len < (size_t)room) ? len : (size_t)room);
+    size_t n;
 
+    conn->client.setTimeout((left_ms < 100U) ? 100U : left_ms);
+    n = conn->client.write(buf, (len < (size_t)room) ? len : (size_t)room);
     rc = (n > 0U) ? (int32_t)n : ((conn->client.connected() != 0) ? 0 : -1);
   } else if (conn->client.connected() != 0) {
     delay(1);

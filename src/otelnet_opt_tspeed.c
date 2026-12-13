@@ -67,34 +67,30 @@ static void otelnet_tspeed_on_change(otelnet_t *t, void *state, bool local, bool
   }
 }
 
-/** @brief SEND (our side on) or IS (the peer's side on). */
+/** @brief SEND (our side on) or IS (the peer's side on), whose speeds must parse. */
 static void otelnet_tspeed_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t len) {
-  if (len == 1U && data[0] == OTELNET_SB_SEND) {
-    if (otelnet_local_enabled(t, OTELNET_OPT_TSPEED)) {
-      const otelnet_tspeed_t *speed = (const otelnet_tspeed_t *)state;
-      uint8_t text[OTELNET_TSPEED_TEXT_MAX];
-      size_t n = otelnet_tspeed_put(text, speed->tx);
+  uint8_t what = otelnet_i_send_or_is(t, OTELNET_OPT_TSPEED, data, len, 1U);
 
-      text[n] = (uint8_t)',';
-      n++;
-      n += otelnet_tspeed_put(&text[n], speed->rx);
-      (void)otelnet_i_send_sb(t, OTELNET_OPT_TSPEED, OTELNET_SB_IS, text, n, true);
-    } else {
-      otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_TSPEED);
-    }
-  } else if (len >= 1U && data[0] == OTELNET_SB_IS) {
+  if (what == OTELNET_I_SB_SEND) {
+    const otelnet_tspeed_t *speed = (const otelnet_tspeed_t *)state;
+    uint8_t text[OTELNET_TSPEED_TEXT_MAX];
+    size_t n = otelnet_tspeed_put(text, speed->tx);
+
+    text[n] = (uint8_t)',';
+    n++;
+    n += otelnet_tspeed_put(&text[n], speed->rx);
+    (void)otelnet_i_send_sb(t, OTELNET_OPT_TSPEED, OTELNET_SB_IS, text, n, true);
+  } else if (what == OTELNET_I_SB_IS) {
     otelnet_event_t ev;
 
     otelnet_i_event(&ev, OTELNET_EV_TSPEED);
-    if (!otelnet_remote_enabled(t, OTELNET_OPT_TSPEED)) {
-      otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_TSPEED);
-    } else if (!otelnet_tspeed_parse(&data[1], len - 1U, &ev.tspeed.tx, &ev.tspeed.rx)) {
-      otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_TSPEED);
-    } else {
+    if (otelnet_tspeed_parse(&data[1], len - 1U, &ev.tspeed.tx, &ev.tspeed.rx)) {
       otelnet_i_emit(t, &ev);
+    } else {
+      otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_TSPEED);
     }
   } else {
-    otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_TSPEED);
+    /* Warned. */
   }
 }
 

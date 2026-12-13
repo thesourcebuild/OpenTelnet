@@ -8,9 +8,11 @@
  * The session is a line echo with the options a terminal reports: NAWS, TTYPE, TSPEED,
  * XDISPLOC, NEW-ENVIRON (the old ENVIRON when it is refused), CHARSET, LFLOW, BINARY both ways,
  * and LINEMODE (the client then edits each line itself, and the server stops echoing). "info"
- * shows what the client's terminal told the server, "quit" ends. Every event is logged on Serial (115200 baud), peer text with non-printable bytes as
- * \xNN and warnings at most once per second. Copy wifi_credentials.example.h to
- * wifi_credentials.h, next to this sketch, and set your network; then telnet <address> 2323.
+ * shows what the client's terminal told the server, "quit" ends. Every event is logged on
+ * Serial (115200 baud), peer text with non-printable bytes as \xNN, at most EVENT_BURST event
+ * lines a second (the rest counted and reported, so a flood of input can't stall the sketch on
+ * Serial). Copy wifi_credentials.example.h to wifi_credentials.h, next to this sketch, and set
+ * your network; then telnet <address> 2323.
  *
  * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
  *
@@ -35,7 +37,8 @@
 #define TTYPES         16U    /* the most terminal types asked for */
 #define INPUT_LINE_MAX       80U
 #define TEXT_MAX       40U
-#define WARNING_MS     1000UL /* the shortest time between two warning lines */
+#define EVENT_BURST    10U    /* the most event lines logged in one window */
+#define EVENT_WINDOW_MS 1000UL /* the window of that rate limit */
 
 static WiFiServer s_wifi_server(EXAMPLE_PORT);
 static otelnet_arduino_server_t s_server;
@@ -66,19 +69,58 @@ static bool s_over;
 static char s_line[INPUT_LINE_MAX + 1U];
 static size_t s_line_len;
 static bool s_after_cr;
-static bool s_warned;
-static uint32_t s_warning_ms;
+
+/* The event lines' rate limit. */
+static bool s_window_started;
+static uint32_t s_window_ms;
+static uint32_t s_window_lines;
 static uint32_t s_skipped;
 
 /** Print one line on Serial (printf-style: every core has vsnprintf, not all a printf). */
-static void log_line(const char *format, ...) {
+static void log_vline(const char *format, va_list args) {
   char line[128];
+
+  (void)vsnprintf(line, sizeof(line), format, args);
+  Serial.println(line);
+}
+
+/** A line of the sketch's own. */
+static void log_line(const char *format, ...) {
   va_list args;
 
   va_start(args, format);
-  (void)vsnprintf(line, sizeof(line), format, args);
+  log_vline(format, args);
   va_end(args);
-  Serial.println(line);
+}
+
+/** A new window once the last is over: report the event lines it didn't show. */
+static void log_poll(void) {
+  uint32_t now = (uint32_t)millis();
+
+  if (!s_window_started || (uint32_t)(now - s_window_ms) >= EVENT_WINDOW_MS) {
+    if (s_skipped > 0U) {
+      log_line("(%lu events not shown)", (unsigned long)s_skipped);
+      s_skipped = 0U;
+    }
+    s_window_started = true;
+    s_window_ms = now;
+    s_window_lines = 0U;
+  }
+}
+
+/** An event's line, when the rate allows (at most EVENT_BURST a window), else counted. */
+static void log_event_line(const char *format, ...) {
+  log_poll();
+  if (s_window_lines < EVENT_BURST) {
+    va_list args;
+
+    s_window_lines++;
+    va_start(args, format);
+    log_vline(format, args);
+    va_end(args);
+  } else {
+    s_skipped++;
+  }
 }
 
 /** Peer text, printable: non-printable bytes as \xNN. */
@@ -117,7 +159,7 @@ static void on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx) {
   case OTELNET_EV_WINDOW:
     s_width = ev->window.width;
     s_height = ev->window.height;
-    log_line("window %ux%u", (unsigned)s_width, (unsigned)s_height);
+    log_event_line("window %ux%u", (unsigned)s_width, (unsigned)s_height);
     break;
   case OTELNET_EV_TTYPE: {
     /* RFC 1091: the last name sent twice ends the list; the first one again, a new round. */
@@ -130,21 +172,21 @@ static void on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx) {
     }
     memcpy(s_last_ttype, text, sizeof(text));
     s_ttypes++;
-    log_line("terminal type %s", text);
+    log_event_line("terminal type %s", text);
     if (more && s_ttypes < TTYPES) {
       (void)otelnet_ttype_request(t);
     }
     break;
   }
   case OTELNET_EV_TSPEED:
-    log_line("terminal speed %lu,%lu", (unsigned long)ev->tspeed.tx,
-             (unsigned long)ev->tspeed.rx);
+    log_event_line("terminal speed %lu,%lu", (unsigned long)ev->tspeed.tx,
+                   (unsigned long)ev->tspeed.rx);
     break;
   case OTELNET_EV_XDISPLOC:
   case OTELNET_EV_CHARSET:
     keep_text(text, sizeof(text), ev->text.ptr, ev->text.len);
-    log_line("%s %s", (ev->type == OTELNET_EV_XDISPLOC) ? "X display" : "character set",
-             (ev->text.len > 0U) ? text : "(refused)");
+    log_event_line("%s %s", (ev->type == OTELNET_EV_XDISPLOC) ? "X display" : "character set",
+                   (ev->text.len > 0U) ? text : "(refused)");
     break;
   case OTELNET_EV_ENVIRON: {
     char value[TEXT_MAX];
@@ -156,15 +198,15 @@ static void on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx) {
       s_env_count++;
       keep_text(text, sizeof(text), ev->env.name.ptr, ev->env.name.len);
       keep_text(value, sizeof(value), ev->env.value.ptr, ev->env.value.len);
-      log_line("environment %s%s%s", text, ev->env.has_value ? "=" : " (undefined)",
-               ev->env.has_value ? value : "");
+      log_event_line("environment %s%s%s", text, ev->env.has_value ? "=" : " (undefined)",
+                     ev->env.has_value ? value : "");
     }
     break;
   }
   case OTELNET_EV_OPTION:
-    log_line("%s (%s side) %s", otelnet_option_name(ev->option.code),
-             ev->option.local ? "our" : "the peer's",
-             ev->option.on ? "on" : (ev->option.refused ? "refused" : "off"));
+    log_event_line("%s (%s side) %s", otelnet_option_name(ev->option.code),
+                   ev->option.local ? "our" : "the peer's",
+                   ev->option.on ? "on" : (ev->option.refused ? "refused" : "off"));
     if (ev->option.code == OTELNET_OPT_NEW_ENVIRON && !ev->option.local && ev->option.refused) {
       /* An older client: the old ENVIRON (RFC 1408, with RFC 1571's rules). */
       (void)otelnet_request_remote(t, OTELNET_OPT_ENVIRON, true);
@@ -177,31 +219,22 @@ static void on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx) {
   case OTELNET_EV_LINEMODE:
     if (ev->linemode.what == OTELNET_LM_MODE) {
       /* With EDIT the client edits and echoes each line itself. */
-      log_line("line mode: mode 0x%02X", (unsigned)ev->linemode.mode);
+      log_event_line("line mode: mode 0x%02X", (unsigned)ev->linemode.mode);
       set_echo(t, (ev->linemode.mode & OTELNET_LM_MODE_EDIT) == 0U);
     }
     break;
   case OTELNET_EV_COMMAND:
-    log_line("command %s", otelnet_command_name(ev->command));
+    log_event_line("command %s", otelnet_command_name(ev->command));
     if (ev->command == OTELNET_CMD_IP || ev->command == OTELNET_CMD_ABORT) {
       s_line_len = 0U;
       say("^C\r\n> ");
     }
     break;
-  case OTELNET_EV_WARNING: {
-    uint32_t now = (uint32_t)millis();
-
-    if (!s_warned || (uint32_t)(now - s_warning_ms) >= WARNING_MS) {
-      log_line("warning %s (%lu more not shown)", otelnet_warning_name(ev->warning.code),
-               (unsigned long)s_skipped);
-      s_warned = true;
-      s_warning_ms = now;
-      s_skipped = 0U;
-    } else {
-      s_skipped++;
-    }
+  case OTELNET_EV_WARNING:
+    log_event_line("warning %s%s%s", otelnet_warning_name(ev->warning.code),
+                   ev->warning.has_option ? ", option " : "",
+                   ev->warning.has_option ? otelnet_option_name(ev->warning.option) : "");
     break;
-  }
   default:
     break;
   }
@@ -325,6 +358,7 @@ void setup() {
 }
 
 void loop() {
+  log_poll();
   int32_t ev = otelnet_arduino_server_poll(&s_server, WiFi.status() == WL_CONNECTED, &s_conn);
 
   if (ev == OTELNET_ARDUINO_LISTENING) {

@@ -103,6 +103,72 @@ static void test_send_failure_is_reported(void) {
   ASSERT_EQ(otelnet_send_command(h_t, OTELNET_CMD_NOP), OTELNET_ERR);
 }
 
+static void test_output_is_gathered(void) {
+  static const uint8_t abc[] = {IAC, SB, 200U, 'a', 'b', 'c', IAC, SE};
+  static const uint8_t nop[] = {IAC, OTELNET_CMD_NOP};
+  uint8_t data[300];
+  uint8_t want[300];
+  uint8_t out[H_BUF_SIZE];
+
+  TEST_START("output_is_gathered");
+  h_open_bare(0U, false);
+  /* A message: one send, not one per piece. */
+  ASSERT_EQ(otelnet_send_sb(h_t, 200U, &abc[3], 3U), OTELNET_OK);
+  ASSERT_EQ(h_fake.sends, 1);
+  ASSERT_BYTES(out, h_sent(out), abc);
+
+  /* 100 x 0xFF: 200 bytes to send, a full buffer and the rest. */
+  memset(data, 0xFF, 100U);
+  memset(want, 0xFF, 200U);
+  h_fake.sends = 0;
+  ASSERT_EQ(otelnet_write(h_t, data, 100U), 100);
+  ASSERT_EQ(h_fake.sends, 2);
+  h_assert_bytes(out, h_sent(out), want, 200U, __LINE__);
+
+  /* A long stretch with nothing to escape: one send, straight from the caller's buffer. */
+  memset(data, 'x', sizeof(data));
+  h_fake.sends = 0;
+  ASSERT_EQ(otelnet_write(h_t, data, 300U), 300);
+  ASSERT_EQ(h_fake.sends, 1);
+  h_assert_bytes(out, h_sent(out), data, 300U, __LINE__);
+
+  /* What is gathered goes first, then the long stretch. */
+  data[0] = 'a';
+  data[1] = 0xFFU;
+  want[0] = 'a';
+  want[1] = 0xFFU;
+  want[2] = 0xFFU;
+  memset(&want[3], 'x', 200U);
+  h_fake.sends = 0;
+  ASSERT_EQ(otelnet_write(h_t, data, 202U), 202);
+  ASSERT_EQ(h_fake.sends, 2);
+  h_assert_bytes(out, h_sent(out), want, 203U, __LINE__);
+
+  /* A message longer than the buffer: a full buffer and the rest. */
+  memset(data, 'x', sizeof(data));
+  want[0] = IAC;
+  want[1] = SB;
+  want[2] = 200U;
+  memset(&want[3], 'x', 200U);
+  want[203] = IAC;
+  want[204] = SE;
+  h_fake.sends = 0;
+  ASSERT_EQ(otelnet_send_sb(h_t, 200U, data, 200U), OTELNET_OK);
+  ASSERT_EQ(h_fake.sends, 2);
+  h_assert_bytes(out, h_sent(out), want, 205U, __LINE__);
+
+  /* A send that fails leaves nothing gathered for the next message. */
+  h_fake.sends = 0;
+  h_fake.fail_send_at = 2;
+  ASSERT_EQ(otelnet_send_sb(h_t, 200U, data, 200U), OTELNET_ERR);
+  h_fake.fail_send_at = 0;
+  h_fake.sends = 0;
+  (void)h_sent(out);
+  ASSERT_EQ(otelnet_send_command(h_t, OTELNET_CMD_NOP), OTELNET_OK);
+  ASSERT_EQ(h_fake.sends, 1);
+  ASSERT_BYTES(out, h_sent(out), nop);
+}
+
 static void test_decoder_send_failure_ends(void) {
   static const uint8_t raw[] = {IAC, DO, OTELNET_OPT_TTYPE, 'a'};
   uint8_t out[H_BUF_SIZE];
@@ -342,7 +408,7 @@ static void digest_bytes(const uint8_t *p, size_t n) {
 
 /** The digest of test_random_streams: the Python twin must give the same. A change to the
  *  protocol changes it in both; a difference between the two is a twin out of step. */
-#define RANDOM_DIGEST 0xB54D7B5BU
+#define RANDOM_DIGEST 0x95BE3F23U
 
 static void test_random_streams(void) {
   uint8_t raw[600];
@@ -589,7 +655,7 @@ static uint8_t random_option_byte(void) {
 }
 
 /** The digest of test_random_all_options: the Python twin must give the same. */
-#define RANDOM_ALL_DIGEST 0x4025EB3BU
+#define RANDOM_ALL_DIGEST 0xD8348FC4U
 
 static void test_random_all_options(void) {
   uint8_t raw[800];
@@ -630,6 +696,45 @@ static void test_random_all_options(void) {
 }
 
 /*=======================================================================================
+ * Options' state
+ *=======================================================================================*/
+
+static void test_environ_swap_is_the_old_options_alone(void) {
+  static const otelnet_env_var_t vars[] = {
+      {OTELNET_ENV_VAR, {(const uint8_t *)"USER", 4U}, {(const uint8_t *)"joe", 3U}, false},
+  };
+  static const uint8_t do_both[] = {IAC, DO, OTELNET_OPT_NEW_ENVIRON, IAC, DO, OTELNET_OPT_ENVIRON};
+  static const uint8_t will_both[] = {IAC, WILL, OTELNET_OPT_NEW_ENVIRON,
+                                      IAC, WILL, OTELNET_OPT_ENVIRON};
+  /* A server that swaps VAR and VALUE (RFC 1571) asks with the old ENVIRON... */
+  static const uint8_t old_send[] = {IAC, SB, OTELNET_OPT_ENVIRON, 1, 1, 'U', 'S', 'E', 'R',
+                                     IAC, SE};
+  static const uint8_t old_is[] = {IAC, SB, OTELNET_OPT_ENVIRON, 0, 1, 'U', 'S', 'E', 'R',
+                                   0,   'j', 'o', 'e', IAC, SE};
+  /* ...and NEW-ENVIRON, whose codes never swap, is still answered with RFC 1572's. */
+  static const uint8_t new_send[] = {IAC, SB, OTELNET_OPT_NEW_ENVIRON, 1, IAC, SE};
+  static const uint8_t new_is[] = {IAC, SB, OTELNET_OPT_NEW_ENVIRON, 0, 0, 'U', 'S', 'E', 'R',
+                                   1,   'j', 'o', 'e', IAC, SE};
+  otelnet_environ_t env;
+  uint8_t out[H_BUF_SIZE];
+
+  TEST_START("environ_swap_is_the_old_options_alone");
+  h_open_bare(0U, false);
+  memset(&env, 0, sizeof(env));
+  env.vars = vars;
+  env.count = 1U;
+  /* One state for both, though each should have its own. */
+  ASSERT_EQ(otelnet_use(h_t, &otelnet_opt_new_environ, &env, OTELNET_POLICY_LOCAL), OTELNET_OK);
+  ASSERT_EQ(otelnet_use(h_t, &otelnet_opt_environ, &env, OTELNET_POLICY_LOCAL), OTELNET_OK);
+  (void)h_decode(do_both, sizeof(do_both), out);
+  ASSERT_BYTES(out, h_sent(out), will_both);
+  (void)h_decode(old_send, sizeof(old_send), out);
+  ASSERT_BYTES(out, h_sent(out), old_is);
+  (void)h_decode(new_send, sizeof(new_send), out);
+  ASSERT_BYTES(out, h_sent(out), new_is);
+}
+
+/*=======================================================================================
  * Main
  *=======================================================================================*/
 
@@ -641,6 +746,7 @@ int main(void) {
   RUN(test_connection_gone_ends_the_input);
   RUN(test_width_follows_the_input_sent_before_it);
   RUN(test_send_failure_is_reported);
+  RUN(test_output_is_gathered);
   RUN(test_decoder_send_failure_ends);
   RUN(test_request_failure_keeps_state);
   RUN(test_recv_once_per_call);
@@ -663,6 +769,9 @@ int main(void) {
   printf("\n--- every option at once ---\n");
   RUN(test_every_cut_payload);
   RUN(test_random_all_options);
+
+  printf("\n--- options' state ---\n");
+  RUN(test_environ_swap_is_the_old_options_alone);
 
   printf("\n%d tests, %d failures\n", h_tests_run, h_tests_fail);
   return (h_tests_fail == 0) ? 0 : 1;

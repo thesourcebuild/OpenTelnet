@@ -331,7 +331,7 @@
         {"in": "FF FA 2A 04 01 3B 58 3B 38 FF F0", "out": "FF FA 2A 05 FF F0", "events": "CHARSET none"},
         {"in": "FF FA 2A 06 FF F0", "events": "WARN SB_NOT_ON 42"},
         {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 3B 49 53 4F 2D 38 38 35 39 2D 31 FF F0"},
-        {"in": "FF FA 2A 02 4B 4F 49 38 2D 52 FF F0", "events": "WARN SB_MALFORMED 42"},
+        {"in": "FF FA 2A 02 4B 4F 49 38 2D 52 FF F0", "events": "WARN SB_MALFORMED 42; CHARSET none"},
         {"in": "FF FA 2A 03 FF F0", "events": "WARN SB_NOT_ON 42"},
         {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 3B 49 53 4F 2D 38 38 35 39 2D 31 FF F0"},
         {"in": "FF FA 2A 03 00 FF F0", "events": "WARN SB_MALFORMED 42"},
@@ -363,6 +363,76 @@
         {"call": "charset_request", "rc": 0, "out": "FF FA 2A 01 3B 55 54 46 2D 38 FF F0"},
         {"in": "FF FA 2A 01 3B 55 54 46 2D 38 FF F0", "out": "FF FA 2A 02 55 54 46 2D 38 FF F0", "events": "CHARSET UTF-8"},
         {"in": "FF FA 2A 03 FF F0", "events": "CHARSET none"}
+      ]
+    },
+    {
+      "name": "sb_while_asked_off_ttype_send_ignored",
+      "rfc": "RFC 1143 section 7; RFC 1091 section 6",
+      "setup": "bare",
+      "ttype": ["DEC-VT220", "DEC-VT100"],
+      "use": [{"option": "ttype", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [24, 1], "rc": 0, "out": "FF FB 18"},
+        {"in": "FF FA 18 01 FF F0", "events": "WARN SB_NOT_ON 24"},
+        {"in": "FF FD 18", "events": "OPTION 24 local on"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 32 32 30 FF F0"}
+      ]
+    },
+    {
+      "name": "sb_while_asked_ttype_keeps_its_place",
+      "rfc": "BSD telnet's suboption(); RFC 1091 section 6",
+      "setup": "bare",
+      "sb_while_asked": true,
+      "ttype": ["DEC-VT220", "DEC-VT100"],
+      "use": [{"option": "ttype", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [24, 1], "rc": 0, "out": "FF FB 18"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 32 32 30 FF F0"},
+        {"call": "local_enabled", "args": [24], "rc": 0},
+        {"in": "FF FD 18", "events": "OPTION 24 local on"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 31 30 30 FF F0"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 31 30 30 FF F0"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 32 32 30 FF F0"}
+      ]
+    },
+    {
+      "name": "sb_while_asked_refused_side_starts_over",
+      "rfc": "BSD telnet's suboption(); RFC 1091 section 6",
+      "setup": "bare",
+      "sb_while_asked": true,
+      "ttype": ["DEC-VT220", "DEC-VT100"],
+      "use": [{"option": "ttype", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [24, 1], "rc": 0, "out": "FF FB 18"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 32 32 30 FF F0"},
+        {"in": "FF FE 18", "events": "OPTION 24 local off refused"},
+        {"in": "FF FA 18 01 FF F0", "events": "WARN SB_NOT_ON 24"},
+        {"call": "request_local", "args": [24, 1], "rc": 0, "out": "FF FB 18"},
+        {"in": "FF FA 18 01 FF F0", "out": "FF FA 18 00 44 45 43 2D 56 54 32 32 30 FF F0"}
+      ]
+    },
+    {
+      "name": "sb_while_asked_off_new_environ_send_ignored",
+      "rfc": "RFC 1143 section 7; RFC 1572 section 3",
+      "setup": "bare",
+      "environ": [["VAR", "USER", "joe"]],
+      "use": [{"option": "new_environ", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [39, 1], "rc": 0, "out": "FF FB 27"},
+        {"in": "FF FA 27 01 FF F0", "events": "WARN SB_NOT_ON 39"}
+      ]
+    },
+    {
+      "name": "sb_while_asked_new_environ_send_answered",
+      "rfc": "BSD telnet's suboption(); RFC 1572 section 3",
+      "setup": "bare",
+      "sb_while_asked": true,
+      "environ": [["VAR", "USER", "joe"]],
+      "use": [{"option": "new_environ", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [39, 1], "rc": 0, "out": "FF FB 27"},
+        {"in": "FF FA 27 01 FF F0", "out": "FF FA 27 00 00 55 53 45 52 01 6A 6F 65 FF F0"},
+        {"call": "environ_info", "args": [39], "vars": [["VAR", "USER", "ann"]], "rc": -1}
       ]
     }
   ]

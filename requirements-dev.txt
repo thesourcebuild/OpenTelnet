@@ -1,0 +1,5 @@
+# What OpenTelnet's tests and interoperability checks use, for a development venv (README.md,
+# "Development setup"). OpenTelnet itself needs none of it.
+pytest==9.2.0      # runs the Python tests (python -m pytest tests)
+pyserial==3.5      # its rfc2217:// client checks the COM-PORT examples
+telnetlib3==5.0.3  # a Telnet client and server the examples are checked against

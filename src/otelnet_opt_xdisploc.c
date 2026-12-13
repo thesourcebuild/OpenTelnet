@@ -58,27 +58,20 @@ static void otelnet_xdisploc_on_change(otelnet_t *t, void *state, bool local, bo
   }
 }
 
-/** @brief SEND (our side on) or IS (the peer's side on). */
+/** @brief SEND (our side on) or IS (the peer's side on); an IS with no display is malformed. */
 static void otelnet_xdisploc_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t len) {
-  if (len == 1U && data[0] == OTELNET_SB_SEND) {
-    if (otelnet_local_enabled(t, OTELNET_OPT_XDISPLOC)) {
-      const char *display = ((const otelnet_xdisploc_t *)state)->display;
-      size_t n = (display != NULL) ? strlen(display) : 0U;
+  uint8_t what = otelnet_i_send_or_is(t, OTELNET_OPT_XDISPLOC, data, len, 2U);
 
-      (void)otelnet_i_send_sb(t, OTELNET_OPT_XDISPLOC, OTELNET_SB_IS, (const uint8_t *)display, n,
-                              true);
-    } else {
-      otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_XDISPLOC);
-    }
-  } else if (len >= 2U && data[0] == OTELNET_SB_IS) {
-    if (otelnet_remote_enabled(t, OTELNET_OPT_XDISPLOC)) {
-      otelnet_i_text_event(t, OTELNET_EV_XDISPLOC, &data[1], len - 1U);
-    } else {
-      otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_XDISPLOC);
-    }
+  if (what == OTELNET_I_SB_SEND) {
+    const char *display = ((const otelnet_xdisploc_t *)state)->display;
+    size_t n = (display != NULL) ? strlen(display) : 0U;
+
+    (void)otelnet_i_send_sb(t, OTELNET_OPT_XDISPLOC, OTELNET_SB_IS, (const uint8_t *)display, n,
+                            true);
+  } else if (what == OTELNET_I_SB_IS) {
+    otelnet_i_text_event(t, OTELNET_EV_XDISPLOC, &data[1], len - 1U);
   } else {
-    /* An IS with no display, or anything else. */
-    otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_XDISPLOC);
+    /* Warned. */
   }
 }
 

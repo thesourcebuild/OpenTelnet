@@ -128,12 +128,12 @@ def _on_change(t, state, local, on):
 def _on_sb(t, state, data):
     code = data[0] if len(data) > 0 else 0xFF
     if code <= _LAST:
-        if t.remote_enabled(op.OPT_COM_PORT):
+        if t._sb_remote(op.OPT_COM_PORT):
             _command(t, code, bytes(data[1:]))
         else:
             t._warn(core.WARN_SB_NOT_ON, op.OPT_COM_PORT)
     elif op.CPC_SERVER_OFFSET <= code <= op.CPC_SERVER_OFFSET + _LAST:
-        if t.local_enabled(op.OPT_COM_PORT):
+        if t._sb_local(op.OPT_COM_PORT):
             _answer(t, code - op.CPC_SERVER_OFFSET, bytes(data[1:]))
         else:
             t._warn(core.WARN_SB_NOT_ON, op.OPT_COM_PORT)

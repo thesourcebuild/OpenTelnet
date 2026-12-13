@@ -68,23 +68,16 @@ static void otelnet_ttype_on_change(otelnet_t *t, void *state, bool local, bool 
   }
 }
 
-/** @brief SEND (our side on) or IS (the peer's side on). */
+/** @brief SEND (our side on) or IS (the peer's side on); an IS with no name is malformed. */
 static void otelnet_ttype_on_sb(otelnet_t *t, void *state, uint8_t *data, size_t len) {
-  if (len == 1U && data[0] == OTELNET_SB_SEND) {
-    if (otelnet_local_enabled(t, OTELNET_OPT_TTYPE)) {
-      otelnet_ttype_send_is(t, (otelnet_ttype_t *)state);
-    } else {
-      otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_TTYPE);
-    }
-  } else if (len >= 2U && data[0] == OTELNET_SB_IS) {
-    if (otelnet_remote_enabled(t, OTELNET_OPT_TTYPE)) {
-      otelnet_i_text_event(t, OTELNET_EV_TTYPE, &data[1], len - 1U);
-    } else {
-      otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_TTYPE);
-    }
+  uint8_t what = otelnet_i_send_or_is(t, OTELNET_OPT_TTYPE, data, len, 2U);
+
+  if (what == OTELNET_I_SB_SEND) {
+    otelnet_ttype_send_is(t, (otelnet_ttype_t *)state);
+  } else if (what == OTELNET_I_SB_IS) {
+    otelnet_i_text_event(t, OTELNET_EV_TTYPE, &data[1], len - 1U);
   } else {
-    /* An IS with no name, or anything else. */
-    otelnet_i_warn(t, OTELNET_WARN_SB_MALFORMED, OTELNET_OPT_TTYPE);
+    /* Warned. */
   }
 }
 

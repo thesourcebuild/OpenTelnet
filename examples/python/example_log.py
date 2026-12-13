@@ -2,15 +2,18 @@
 The Python examples' event log, the twin of examples/common/example_log.c: one line per
 OpenTelnet event, safe to print on a console. Text from the peer is printed with every byte
 outside printable ASCII as \\xNN, so a client can't send escape sequences to the console
-through it; warnings are printed at most once per second, with a count of those skipped.
-Runs on CPython and MicroPython.
+through it. Event lines are rate-limited: at most BURST a second, the rest counted and
+reported ("(12 events not shown)") once the second is over, on the next event or at poll(),
+so no flood of input, valid or not, can stall the decoder on a slow console. Runs on CPython
+and MicroPython.
 """
 
 from otelnet import core
 from otelnet import opcodes as op
 
 LINE_MAX = 160       # the longest line printed (longer text is cut, with "...")
-WARNING_MS = 1000    # the shortest time between two warning lines
+BURST = 10           # the most event lines printed in one window; the rest are counted
+WINDOW_MS = 1000     # the rate limit's window
 
 _COMPORT_NAMES = ("SIGNATURE", "SET-BAUDRATE", "SET-DATASIZE", "SET-PARITY", "SET-STOPSIZE",
                   "SET-CONTROL", "NOTIFY-LINESTATE", "NOTIFY-MODEMSTATE", "FLOWCONTROL-SUSPEND",
@@ -99,7 +102,7 @@ def describe(ev):
         line = "subnegotiation of option %d, %d bytes" % (ev.sb_option, len(ev.sb_data))
     elif t == core.EV_WARNING:
         line = "warning " + core.warning_name(ev.warning_code)
-        if ev.warning_option != 0:
+        if ev.warning_has_option:
             line += ", option " + op.option_name(ev.warning_option)
     else:
         line = "event %d" % t
@@ -121,8 +124,9 @@ class Log:
         self._now_ms = now_ms
         self._diff_ms = diff_ms
         self._prefix = prefix
-        self._warned = False
-        self._warning_ms = 0
+        self._started = False
+        self._window_ms = 0
+        self._lines = 0
         self._skipped = 0
 
     def line(self, line):
@@ -130,18 +134,25 @@ class Log:
         self._print(self._prefix + line)
 
     def event(self, ev):
-        """One event (a warning only when the rate allows)."""
-        if ev.type != core.EV_WARNING:
+        """One event, when the rate allows (else it is counted)."""
+        self._window()
+        if self._lines < BURST:
+            self._lines += 1
             self._print(self._prefix + describe(ev))
         else:
-            now = self._now_ms()
-            if not self._warned or self._diff_ms(now, self._warning_ms) >= WARNING_MS:
-                line = describe(ev)
-                if self._skipped > 0:
-                    line += " (%d more not shown)" % self._skipped
-                self._print(self._prefix + line)
-                self._warned = True
-                self._warning_ms = now
+            self._skipped += 1
+
+    def poll(self):
+        """Report the events not shown once their window is over; call it from time to time
+        (the examples' poll() does), so a count isn't lost when a flood stops."""
+        self._window()
+
+    def _window(self):
+        now = self._now_ms()
+        if not self._started or self._diff_ms(now, self._window_ms) >= WINDOW_MS:
+            if self._skipped > 0:
+                self._print(self._prefix + "(%d events not shown)" % self._skipped)
                 self._skipped = 0
-            else:
-                self._skipped += 1
+            self._started = True
+            self._window_ms = now
+            self._lines = 0

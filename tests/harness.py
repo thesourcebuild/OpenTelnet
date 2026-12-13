@@ -1,6 +1,6 @@
 """
 The test harness shared by OpenTelnet's Python tests: a fake connection, the handler that
-records events as text, and the read loop OpenLibCLI's engine uses. The twin of
+records events as text, and an application's read loop. The twin of
 tests/harness.c, with the same event text. Runs on CPython and MicroPython.
 """
 
@@ -130,7 +130,8 @@ def describe(ev):
     elif t == core.EV_SB:
         text = "SB %d%s" % (ev.sb_option, hexbytes(ev.sb_data))
     elif t == core.EV_WARNING:
-        text = "WARN %s %d" % (core.warning_name(ev.warning_code), ev.warning_option)
+        text = "WARN %s %s" % (core.warning_name(ev.warning_code),
+                               ev.warning_option if ev.warning_has_option else "-")
     return text
 
 
@@ -184,7 +185,7 @@ class Case:
         self.fake.inp += bytes(raw)
 
     def drain(self):
-        """Read as OpenLibCLI's engine does: the data, or None on ERR."""
+        """Read as an application does: the data, or None on ERR."""
         out = bytearray()
         rc = self.t.available()
         while rc > 0 or (rc == 0 and self.t.pending()) or \

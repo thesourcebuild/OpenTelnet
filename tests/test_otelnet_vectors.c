@@ -167,6 +167,7 @@ static void setup(const v_case_t *c) {
   if (c->give_up > 0U) {
     otelnet_set_sb_give_up(h_t, c->give_up);
   }
+  otelnet_set_sb_while_asked(h_t, c->sb_while_asked);
   if (c->set_ayt) {
     otelnet_server_set_ayt_answer(&h_srv, c->ayt, c->ayt_len);
   }

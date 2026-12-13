@@ -6,10 +6,14 @@ requested with it, when registered.
 - MODE: the server asks (set_mode(), or State.mode as LINEMODE turns on) and switches on the
   client's acknowledgement; the client takes a new mode, acknowledges it and ignores
   acknowledgements. Each change is an EV_LINEMODE event (MODE).
-- SLC: as LINEMODE turns on, the client sends its characters, or asks for the server's
-  ("0 DEFAULT 0"). Each side answers by RFC 1184's rules; an acknowledgement is never
-  answered. A side with no characters of its own (State.slc None) agrees to the other's.
-  SYNCH and AO are always NOSUPPORT. Each change is an event (SLC).
+- SLC: as LINEMODE turns on, the client sends all its characters, NOSUPPORT ones included,
+  or asks for the server's ("0 DEFAULT 0"). The server starts each function it has a
+  character for at NOSUPPORT (RFC 1184, 3) until the client asks for it or sets it. Each
+  side answers by RFC 1184's rules; an acknowledgement is never answered, and the client
+  takes every one, so a change both sides make at once settles on the client's. A function
+  marked DEFAULT, or every one when State.slc is None, agrees to the other side's
+  character; NOSUPPORT refuses it. SYNCH and AO are always NOSUPPORT. Each change is an
+  event (SLC).
 - FORWARDMASK: the server sends one; the client agrees; forwards() tells when to send.
 - Signals: with TRAPSIG, trap() maps the client's characters for IP, BRK, AYT, ABORT, EOF
   and SUSP to their commands.
@@ -29,9 +33,12 @@ _TRAPS = (
 
 class State:
     """LINEMODE state. mode: the mode a server asks for as LINEMODE turns on. slc: our
-    characters, SLC_COUNT (flags, value) pairs (function 1 first), or None: none of our own."""
+    characters, SLC_COUNT (flags, value) pairs (function 1 first), or None: none of our own.
+    A slc of another length is a ValueError."""
 
     def __init__(self, mode=0, slc=None):
+        if slc is not None and len(slc) != op.SLC_COUNT:
+            raise ValueError("slc needs SLC_COUNT (flags, value) pairs")
         self.mode = mode
         self.slc = None if slc is None else list(slc)
         self.current = 0
@@ -83,16 +90,26 @@ def _forward_event(t, forward):
 
 
 def _open(t, lm):
+    """The client's opening: export every function, NOSUPPORT ones included (RFC 1184,
+    2.4), or import the server's characters."""
     triplets = bytearray()
     if lm.slc is not None:
         for f in range(1, op.SLC_COUNT + 1):
             flags, value = lm.table[f - 1]
-            if (flags & op.SLC_LEVELBITS) != op.SLC_NOSUPPORT:
-                triplets += bytes((f, flags, value))
+            triplets += bytes((f, flags, value))
     if len(triplets) == 0:
         triplets = bytearray((0, op.SLC_DEFAULT, 0))
     if not t.ended:
         _send_slc(t, triplets, None, True)
+
+
+def _start(lm, function, local):
+    """A function's setting as LINEMODE turns on: the client's own; the server's own when it
+    agrees to the client's (DEFAULT), else NOSUPPORT until the client asks or sets it."""
+    cap = _cap(lm, function)
+    if not local and (cap[0] & op.SLC_LEVELBITS) != op.SLC_DEFAULT:
+        cap = (op.SLC_NOSUPPORT, 0)
+    return cap
 
 
 def _on_change(t, state, local, on):
@@ -101,7 +118,8 @@ def _on_change(t, state, local, on):
         lm.current = 0
         lm.forward = False
         lm.forwardmask = bytearray(FORWARDMASK_SIZE)
-        lm.table = [_cap(lm, f) for f in range(1, op.SLC_COUNT + 1)]
+        # The server starts what it has a character for at NOSUPPORT (RFC 1184, 3)
+        lm.table = [_start(lm, f, local) for f in range(1, op.SLC_COUNT + 1)]
         t._request(op.OPT_LFLOW, local, True, True)
         if local:
             _open(t, lm)
@@ -145,7 +163,7 @@ def _slc_one(lm, client, f, mod, value):
         if now_flags == setting and (any_value or now_value == value):
             pass
         elif ack:
-            if client and (now_flags & op.SLC_LEVELBITS) == level:
+            if client:
                 lm.table[f - 1] = (setting, value)
         else:
             cap = _cap(lm, f)
@@ -238,9 +256,12 @@ def _forward_in(t, lm, client, data):
 
 
 def _on_sb(t, state, data):
-    client = t.local_enabled(op.OPT_LINEMODE)
+    client = t._sb_local(op.OPT_LINEMODE)
+    server = False
     what = data[0] if len(data) > 0 else 0
-    if not client and not t.remote_enabled(op.OPT_LINEMODE):
+    if not client:
+        server = t._sb_remote(op.OPT_LINEMODE)
+    if not client and not server:
         t._warn(core.WARN_SB_NOT_ON, op.OPT_LINEMODE)
     elif what == op.LM_MODE:
         _mode_in(t, state, client, data)
@@ -295,7 +316,8 @@ def set_slc(t, function, flags, value):
     rc = core.ERR
     lm = _state(t)
     if lm is not None and not t.ended and 1 <= function <= op.SLC_COUNT and \
-            (flags & _SETTING) == flags and _slc_ok(function, flags) and _on(t):
+            (flags & _SETTING) == flags and 0 <= value <= 0xFF and _slc_ok(function, flags) and \
+            _on(t):
         rc = _send_slc(t, bytes((function, flags, value)), None, False)
         if rc == core.OK:
             lm.table[function - 1] = (flags, value)
@@ -337,10 +359,10 @@ def forwardmask(t, mask):
 
 
 def forwards(t, ch):
-    """Client: whether ch should send the buffered input now."""
+    """Client: whether ch (0..255) should send the buffered input now."""
     forward = False
     lm = _state(t)
-    if lm is not None and t.local_enabled(op.OPT_LINEMODE):
+    if lm is not None and 0 <= ch <= 0xFF and t.local_enabled(op.OPT_LINEMODE):
         if lm.forward and (ch < 128 or t.bin_tx):
             forward = (lm.forwardmask[ch // 8] & (0x80 >> (ch % 8))) != 0
         for f in (op.SLC_FORW1, op.SLC_FORW2):

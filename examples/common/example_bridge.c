@@ -61,6 +61,7 @@ int8_t example_bridge_poll(example_bridge_t *b) {
     uint8_t buf[128];
     int32_t n;
 
+    example_log_poll(&b->log);
     do {
       n = otelnet_read_into(t, buf, sizeof(buf));
       if (n > 0 && otelnet_remote_enabled(t, OTELNET_OPT_BINARY)) {

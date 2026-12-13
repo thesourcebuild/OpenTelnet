@@ -14,11 +14,18 @@ ROOT = os.path.dirname(HERE)
 
 # A static function (definition or prototype): a type, then the name, then its parameters
 _STATIC_FUNCTION = re.compile(r"^\s*static\s+(?:inline\s+)?(?:\w+[\s*]+)+\w+\s*\(")
+# "static const T *p": the T is const, but the pointer p is mutable data all the same
+_CONST_TO_MUTABLE_POINTER = re.compile(r"^\s*static\s+const\s+\w+\s*\*\s*(?!const\b)\w+\s*[=;\[]")
 
 
 def read(*parts):
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
         return f.read()
+
+
+def test_python_package_licence_is_the_repository_one():
+    # The wheel can only take files under python/, so python/LICENSE is a copy of LICENSE
+    assert read("python", "LICENSE") == read("LICENSE")
 
 
 def test_versions_agree():
@@ -43,6 +50,9 @@ def test_cases_md_lists_every_case():
             names += re.findall(r"(?m)^def test_(\w+)\(", read("tests", file))
     missing = sorted(set(n for n in names if "`%s`" % n not in cases_md))
     assert not missing, "CASES.md lacks %s" % missing
+    # And the other way: every case CASES.md lists is still run somewhere
+    stale = sorted(set(re.findall(r"(?m)^\| `(\w+)` \|", cases_md)) - set(names))
+    assert not stale, "CASES.md lists cases no test runs: %s" % stale
 
 
 def test_sources_list_every_c_file():
@@ -64,7 +74,8 @@ def test_no_static_mutable_data():
                         lines = f.read().splitlines()
                     for number, line in enumerate(lines, 1):
                         if re.match(r"^\s*static\b", line) and \
-                                not re.match(r"^\s*static\s+const\b", line) and \
+                                (not re.match(r"^\s*static\s+const\b", line) or
+                                 _CONST_TO_MUTABLE_POINTER.match(line)) and \
                                 not _STATIC_FUNCTION.match(line) and \
                                 not line.rstrip().endswith("\\"):  # OTELNET_MEM_STATIC: the caller's
                             found.append("%s:%d" % (os.path.relpath(path, ROOT), number))

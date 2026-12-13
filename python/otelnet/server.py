@@ -47,13 +47,15 @@ class Server:
         return self.t._offer(_OFFER)
 
     def set_ayt_answer(self, answer):
-        """Set the AYT answer (bytes). None or empty: AYT becomes an EV_COMMAND event."""
+        """Set the AYT answer (bytes), sent as data: 0xFF doubled and a bare CR as CR NUL, as
+        write() sends it. None or empty: AYT becomes an EV_COMMAND event."""
         self.t._set_ayt_answer(answer)
 
     def map_ec_el(self, ec, el):
         """Turn EC and EL into the data bytes ec and el: the keys the application's line
-        editor takes for them (backspace 0x08 and Ctrl-U 0x15, say)."""
-        self.t._map_ec_el(ec, el)
+        editor takes for them (backspace 0x08 and Ctrl-U 0x15, say). Each is taken as a byte
+        (& 0xFF), as C's uint8_t parameters take it."""
+        self.t._map_ec_el(ec & 0xFF, el & 0xFF)
 
     def end_record(self):
         """Send IAC EOR, while our END-OF-RECORD is on."""

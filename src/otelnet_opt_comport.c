@@ -159,14 +159,14 @@ static void otelnet_comport_on_sb(otelnet_t *t, void *state, uint8_t *data, size
 
   (void)state;
   if (code <= OTELNET_CPC_LAST) {
-    if (otelnet_remote_enabled(t, OTELNET_OPT_COM_PORT)) {
+    if (otelnet_i_sb_remote(t, OTELNET_OPT_COM_PORT)) {
       otelnet_comport_command(t, code, &data[1], len - 1U);
     } else {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_COM_PORT);
     }
   } else if (code >= OTELNET_CPC_SERVER_OFFSET &&
              code <= OTELNET_CPC_SERVER_OFFSET + OTELNET_CPC_LAST) {
-    if (otelnet_local_enabled(t, OTELNET_OPT_COM_PORT)) {
+    if (otelnet_i_sb_local(t, OTELNET_OPT_COM_PORT)) {
       otelnet_comport_answer(t, (uint8_t)(code - OTELNET_CPC_SERVER_OFFSET), &data[1], len - 1U);
     } else {
       otelnet_i_warn(t, OTELNET_WARN_SB_NOT_ON, OTELNET_OPT_COM_PORT);

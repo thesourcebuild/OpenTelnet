@@ -77,6 +77,13 @@ extern "C" {
 #define OTELNET_SB_GIVE_UP_DEFAULT 1024U
 
 /**
+ * @brief The connection's output buffer, in bytes: each message, and each otelnet_write(),
+ *        goes to the port's send in pieces of this size, the rest at its end. One message
+ *        never nests in another, so one buffer per connection serves them all.
+ */
+#define OTELNET_MSG_BUF 128U
+
+/**
  * @brief Declare a connection's memory: the receive buffer, the subnegotiation buffer and
  *        the option table, as static arrays, and the @c otelnet_mem_t that names them.
  *
@@ -109,7 +116,8 @@ typedef struct {
    *  is waiting, or <0 when the connection is gone (closed, reset, failed). */
   int32_t (*recv)(void *ctx, uint8_t *buf, size_t max);
   /** Send all @p len bytes, giving up after the port's send deadline: returns @p len, or
-   *  <0 on failure. */
+   *  <0 on failure. Called with up to @c OTELNET_MSG_BUF bytes of gathered output at a
+   *  time, or with a long stretch of the application's data straight from its buffer. */
   int32_t (*send)(void *ctx, const uint8_t *buf, size_t len);
   /** Push out what @c send queued, for a port that queues (lwIP raw); NULL when @c send
    *  already transmits. Returns 0, or <0 on failure. */
@@ -262,9 +270,10 @@ typedef struct {
     otelnet_bytes_t data; /**< Payload after the option byte. */
   } sb;                   /**< @c OTELNET_EV_SB. */
   struct {
-    uint8_t code;   /**< @c otelnet_warning_t. */
-    uint8_t option; /**< The option concerned, or 0. */
-  } warning;        /**< @c OTELNET_EV_WARNING. */
+    uint8_t code;    /**< @c otelnet_warning_t. */
+    uint8_t option;  /**< The option concerned (0 when @c has_option is false). */
+    bool has_option; /**< The warning names an option (BINARY's code is 0 too). */
+  } warning;         /**< @c OTELNET_EV_WARNING. */
 } otelnet_event_t;
 
 /** @brief The connection's event handler (see the file's description for its rule). */
@@ -300,6 +309,9 @@ struct otelnet_s {
   void *handler_ctx;          /**< Its context. */
   bool in_handler;            /**< The handler is running. */
   bool ended;                 /**< otelnet_end() was called, or the connection is gone. */
+  bool sb_while_asked;        /**< otelnet_set_sb_while_asked(): BSD's subnegotiation rule. */
+  size_t tx_len;              /**< Output bytes gathered in tx (0 between calls). */
+  uint8_t tx[OTELNET_MSG_BUF]; /**< The output being gathered for one send. */
 };
 
 /*=======================================================================================
@@ -370,6 +382,11 @@ int32_t otelnet_read_into(otelnet_t *t, uint8_t *buf, size_t n);
  * @brief Send data: 0xFF is doubled, and while our BINARY is off a CR that no LF follows
  *        within this write goes out as CR NUL (RFC 854). Never flushes.
  *
+ * The output is gathered in the connection's buffer (@c OTELNET_MSG_BUF bytes) and sent each
+ * time it fills, so escapes don't cut it into tiny sends. A stretch of @c OTELNET_MSG_BUF
+ * bytes or more with nothing to escape isn't copied into the buffer: it is sent straight
+ * from @p buf in one send, so a long write stays one send instead of many buffer-sized ones.
+ *
  * @return @p len, or @c OTELNET_ERR.
  */
 int32_t otelnet_write(otelnet_t *t, const uint8_t *buf, size_t len);
@@ -434,6 +451,25 @@ int8_t otelnet_send_timing_mark(otelnet_t *t);
  *        given up, and the rest is data. A value below the buffer size is raised to it.
  */
 void otelnet_set_sb_give_up(otelnet_t *t, size_t n);
+
+/**
+ * @brief Choose how a subnegotiation is taken for an option side we have asked for but the
+ *        peer hasn't agreed to yet (our WILL or DO sent, its DO or WILL not received).
+ *
+ * Off (the default, on every connection and in both roles): only a side that is on counts,
+ * as RFC 854 and RFC 1143 have it; the block is ignored with @c OTELNET_WARN_SB_NOT_ON.
+ *
+ * On: a side we asked to turn on, whose answer is awaited and which we haven't asked to turn
+ * off meanwhile, counts as on for the option's direction rule, so the block is taken (a SEND
+ * answered, an IS raised), as BSD's telnet client does (its suboption() checks the state it
+ * wants, not the one agreed). For a peer that sends its SEND without ever answering an
+ * offered WILL with DO (telnetlib3's server). The negotiation state
+ * is not changed: the side stays waiting until the peer's DO or WILL comes,
+ * otelnet_local_enabled() / otelnet_remote_enabled() still say off, and no
+ * @c OTELNET_EV_OPTION is raised. Requests the application makes (a SEND of ours, ...) still
+ * need the side on.
+ */
+void otelnet_set_sb_while_asked(otelnet_t *t, bool on);
 
 /** @brief A warning code's name ("SB_TOO_LONG", ...), or @c OTELNET_UNASSIGNED. */
 const char *otelnet_warning_name(uint8_t code);

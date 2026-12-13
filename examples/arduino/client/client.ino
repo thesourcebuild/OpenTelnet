@@ -29,6 +29,9 @@
 
 #define CLIENT_HOST        "192.168.1.10"
 #define CLIENT_PORT        2323
+/* Take a subnegotiation for an option offered but not yet agreed, as BSD telnet does: for
+ * hosts that send SEND without answering our WILL, such as telnetlib3's server. */
+#define CLIENT_SB_WHILE_ASKED false
 #define CONNECT_TIMEOUT_MS 10000UL
 #define USB_WAIT_MS        3000UL
 #define ESCAPE             0x1DU /* Ctrl-] */
@@ -81,6 +84,7 @@ static bool session_start(void) {
        (otelnet_use(t, &otelnet_opt_ttype, &s_ttype, OTELNET_POLICY_LOCAL) == OTELNET_OK) &&
        (otelnet_use(t, &otelnet_opt_linemode, &s_linemode, OTELNET_POLICY_LOCAL) == OTELNET_OK) &&
        (otelnet_client_set_window(&s_cli, 80U, 24U) == OTELNET_OK);
+  otelnet_set_sb_while_asked(t, CLIENT_SB_WHILE_ASKED);
   otelnet_set_handler(t, on_event, NULL);
 
   return ok && (otelnet_client_negotiate(&s_cli) == OTELNET_OK);
