@@ -2,13 +2,13 @@
 # application's CMakeLists.txt, after pico_sdk_init():
 #
 #   add_subdirectory(<path to OpenTelnet>/ports/pico_w otelnet)
-#   target_link_libraries(my_app pico_stdlib pico_cyw43_arch_lwip_threadsafe_background
-#                         otelnet_pico_w)
+#   target_link_libraries(my_app pico_stdlib pico_cyw43_arch_lwip_poll otelnet_pico_w)
 #
-# The application picks the cyw43 architecture library (the port is built and tested with
-# pico_cyw43_arch_lwip_threadsafe_background; with pico_cyw43_arch_lwip_poll the main loop
-# calls cyw43_arch_poll() on each pass) and provides its lwipopts.h (LWIP_DNS for
-# connecting by name, LWIP_TCP_KEEPALIVE for the keepalive timing).
+# The application picks the cyw43 architecture library: pico_cyw43_arch_lwip_poll (lwIP runs
+# when the main loop polls) or pico_cyw43_arch_lwip_threadsafe_background (lwIP runs in the
+# background); its main loop calls OTELNET_PICO_POLL() on each pass, which suits both
+# (otelnet_pico_w.h). It provides its lwipopts.h too (LWIP_DNS for connecting by name,
+# LWIP_TCP_KEEPALIVE for the keepalive timing).
 add_library(otelnet_pico_w INTERFACE)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/otelnet_sources.cmake)

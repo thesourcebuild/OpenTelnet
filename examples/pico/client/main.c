@@ -65,10 +65,10 @@ int main(void) {
     otelnet_pico_init(&s_conn, s_ring, sizeof(s_ring));
     if (otelnet_pico_connect(&s_conn, CLIENT_HOST, CLIENT_PORT, CONNECT_TIMEOUT_MS) ==
         OTELNET_OK) {
-      connected = otelnet_pico_connect_poll(&s_conn);
-      while (connected == 0) {
+      do {
+        OTELNET_PICO_POLL(); /* lwIP's work, when the main loop runs it */
         connected = otelnet_pico_connect_poll(&s_conn);
-      }
+      } while (connected == 0);
     }
     if (connected != 1) {
       printf("Could not connect to %s port %u\n", CLIENT_HOST, (unsigned)CLIENT_PORT);
@@ -90,9 +90,9 @@ int main(void) {
       if (example_client_start(&s_client, &io, &console, &config, example_pico_now_ms) ==
           OTELNET_OK) {
         rc = 0;
-        while (example_client_poll(&s_client) == OTELNET_OK) {
-          /* The session moves bytes both ways. */
-        }
+        do {
+          OTELNET_PICO_POLL(); /* lwIP's work, when the main loop runs it */
+        } while (example_client_poll(&s_client) == OTELNET_OK); /* bytes both ways */
       }
       otelnet_pico_close(&s_conn);
       printf("\nConnection closed.\n");

@@ -60,8 +60,9 @@ target_include_directories(otelnet_comport_bridge PRIVATE
   ${COMMON}
 )
 
-target_link_libraries(otelnet_comport_bridge pico_stdlib pico_cyw43_arch_lwip_threadsafe_background
-                      otelnet_pico_w hardware_uart)
+# lwIP polled from the main loop, or in the background (OTELNET_PICO_POLL)
+include(${PICO_COMMON}/example_pico_arch.cmake)
+target_link_libraries(otelnet_comport_bridge pico_stdlib ${EXAMPLE_PICO_ARCH} otelnet_pico_w hardware_uart)
 
 # The console is the USB serial port.
 pico_enable_stdio_usb(otelnet_comport_bridge 1)

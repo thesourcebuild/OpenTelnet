@@ -68,6 +68,15 @@ a credential), where `CLIENT_SB_WHILE_ASKED` (MicroPython: `SB_WHILE_ASKED`) is 
   examples. Or copy `build/pico-w/examples/pico/<example>/otelnet_<example>.uf2` to the
   board in BOOTSEL mode. Each example's folder builds on its own too, with the Pico SDK
   (`-DPICO_BOARD=pico2_w` for the Pico 2 W).
+
+  lwIP and the WiFi driver run from the main loop by default: the examples link
+  `pico_cyw43_arch_lwip_poll`, and each main loop calls `OTELNET_PICO_POLL()`
+  (`ports/pico_w/otelnet_pico_w.h`) on each pass, so all the work is done in order on one
+  thread, and a pass that blocks holds up the network. The `pico-w-background` and
+  `pico2-w-background` presets (or `-DOTELNET_PICO_POLL=OFF`, in a build directory of its
+  own) link `pico_cyw43_arch_lwip_threadsafe_background` instead: lwIP runs in the background,
+  whatever the main loop does, and `OTELNET_PICO_POLL()` does nothing. The code is the same
+  for both.
 - **Arduino**: install OpenTelnet as a library, open the sketch, set the board.
 - **MicroPython**: copy the `otelnet` package (`python/otelnet/*.py` without
   `port_cpython.py`), `micropython/otelnet_port_mp.py`, `examples/python/example_*.py`, this

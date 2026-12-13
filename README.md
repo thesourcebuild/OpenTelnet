@@ -37,7 +37,7 @@ set it up, sends a Telnet NOP to a silent peer instead).
 | Port | Files | Waiting | One session at a time |
 | --- | --- | --- | --- |
 | Sockets: POSIX, Winsock, ESP-IDF | `ports/socket/otelnet_socket.{c,h}` (CMake `otelnet_socket`; ESP-IDF component `ports/esp_idf/otelnet`) | `otelnet_socket_wait()`, `otelnet_socket_wait_any()` | `otelnet_socket_refuse_waiting()`, or the listen backlog |
-| Pico W, Pico 2 W (lwIP raw) | `ports/pico_w/otelnet_pico_w.{c,h}` (CMake `otelnet_pico_w`) | the main loop polls | `otelnet_pico_server_t`: a waiting client takes over when the session's client answers a probe with a reset |
+| Pico W, Pico 2 W (lwIP raw) | `ports/pico_w/otelnet_pico_w.{c,h}` (CMake `otelnet_pico_w`) | the main loop polls, and calls `OTELNET_PICO_POLL()` on each pass (lwIP polled, or in the background) | `otelnet_pico_server_t`: a waiting client takes over when the session's client answers a probe with a reset |
 | Arduino (ESP32, Pico W, UNO R4 WiFi) | `src/otelnet_arduino.{cpp,h}` | `loop()` polls | `otelnet_arduino_server_t`: a new client takes over once the session's client has gone |
 | CPython | `python/otelnet/port_cpython.py` | `Connection.wait()`, `wait_any()` | `Listener.refuse_waiting()`, or the listen backlog |
 | MicroPython | `micropython/otelnet_port_mp.py` | `Connection.wait()`, `wait_any()` | `Listener.refuse_waiting()` |

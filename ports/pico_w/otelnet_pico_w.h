@@ -4,13 +4,20 @@
  *        architecture): a connection's I/O, a server that runs one session at a time, and
  *        connecting as a client.
  *
- * **Threading.** With @c pico_cyw43_arch_lwip_threadsafe_background, lwIP's callbacks run in
- * the background. The port shares each connection's state with them under the lwIP lock
- * (@c cyw43_arch_lwip_begin() / @c _end()), and its functions take the lock themselves: call
- * them from the main loop, never from an lwIP callback, except @c otelnet_pico_take(), which
- * an application's own accept callback calls. A send may sleep while it waits for room. With
- * @c pico_cyw43_arch_lwip_poll, the main loop calls @c cyw43_arch_poll() on each pass, and a
- * send that waits for room polls too (lwIP's callbacks then run inside it).
+ * **Threading.** The application links one of two cyw43 architectures, and its main loop
+ * calls @c OTELNET_PICO_POLL() on each pass, which suits both:
+ * - @c pico_cyw43_arch_lwip_poll: lwIP and the WiFi driver run only when the main loop polls
+ *   (@c OTELNET_PICO_POLL() is @c cyw43_arch_poll()), so their callbacks run inside it. The
+ *   main loop never blocks for long: while it does, no packet is taken and no timer runs. A
+ *   send that waits for room polls itself.
+ * - @c pico_cyw43_arch_lwip_threadsafe_background: they run in the background, from an
+ *   interrupt, whatever the main loop does (@c OTELNET_PICO_POLL() does nothing). A send may
+ *   sleep while it waits for room.
+ *
+ * Either way the port shares each connection's state with lwIP's callbacks under the lwIP
+ * lock (@c cyw43_arch_lwip_begin() / @c _end(), which cost next to nothing when polling), and
+ * its functions take the lock themselves: call them from the main loop, never from an lwIP
+ * callback, except @c otelnet_pico_take(), which an application's own accept callback calls.
  *
  * **Receiving.** Received bytes wait in a ring, the caller's memory, until the connection
  * decodes them; the receive window reopens only as they are taken. A ring of @c TCP_WND
@@ -74,10 +81,24 @@ extern "C" {
 #include "lwip/ip_addr.h"
 #include "lwip/tcp.h"
 #include "otelnet_core.h"
+#include "pico/cyw43_arch.h"
 
 /*=======================================================================================
  * Public Defines
  *=======================================================================================*/
+
+/**
+ * @brief The main loop's call on each pass: lwIP's and the WiFi driver's pending work, with
+ *        @c pico_cyw43_arch_lwip_poll (@c cyw43_arch_poll()); nothing with
+ *        @c pico_cyw43_arch_lwip_threadsafe_background, where it runs in the background. So
+ *        one main loop serves both architectures. The SDK sets @c PICO_CYW43_ARCH_POLL with
+ *        the poll architecture.
+ */
+#if defined(PICO_CYW43_ARCH_POLL) && PICO_CYW43_ARCH_POLL
+#define OTELNET_PICO_POLL() cyw43_arch_poll()
+#else
+#define OTELNET_PICO_POLL() ((void)0)
+#endif
 
 #ifndef OTELNET_PICO_SEND_DEADLINE_MS
 /** @brief The longest one send call may take, progress or not (a peer that stops reading). */

@@ -61,22 +61,48 @@
     {
       "name": "pico-w",
       "displayName": "Pico W",
-      "description": "The Pico W examples, with the Pico SDK of PICO_SDK_PATH (its toolchain: PICO_TOOLCHAIN_PATH or the PATH), or else the SDK and toolchain the Raspberry Pi Pico VS Code extension installs",
+      "description": "The Pico W examples, lwIP polled from the main loop (pico_cyw43_arch_lwip_poll), with the Pico SDK of PICO_SDK_PATH (its toolchain: PICO_TOOLCHAIN_PATH or the PATH), or else the SDK and toolchain the Raspberry Pi Pico VS Code extension installs",
       "generator": "Ninja",
       "binaryDir": "build/pico-w",
       "cacheVariables": {
         "PICO_BOARD": "pico_w",
+        "OTELNET_PICO_POLL": "ON",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "pico-w-background",
+      "displayName": "Pico W, lwIP in the background",
+      "description": "The Pico W examples, lwIP in the background (pico_cyw43_arch_lwip_threadsafe_background), with the Pico SDK of PICO_SDK_PATH (its toolchain: PICO_TOOLCHAIN_PATH or the PATH), or else the SDK and toolchain the Raspberry Pi Pico VS Code extension installs",
+      "generator": "Ninja",
+      "binaryDir": "build/pico-w-background",
+      "cacheVariables": {
+        "PICO_BOARD": "pico_w",
+        "OTELNET_PICO_POLL": "OFF",
         "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
       "name": "pico2-w",
       "displayName": "Pico 2 W",
-      "description": "The Pico W examples for the Pico 2 W, with the Pico SDK of PICO_SDK_PATH (its toolchain: PICO_TOOLCHAIN_PATH or the PATH), or else the SDK and toolchain the Raspberry Pi Pico VS Code extension installs",
+      "description": "The Pico W examples for the Pico 2 W, lwIP polled from the main loop (pico_cyw43_arch_lwip_poll), with the Pico SDK of PICO_SDK_PATH (its toolchain: PICO_TOOLCHAIN_PATH or the PATH), or else the SDK and toolchain the Raspberry Pi Pico VS Code extension installs",
       "generator": "Ninja",
       "binaryDir": "build/pico2-w",
       "cacheVariables": {
         "PICO_BOARD": "pico2_w",
+        "OTELNET_PICO_POLL": "ON",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "pico2-w-background",
+      "displayName": "Pico 2 W, lwIP in the background",
+      "description": "The Pico W examples for the Pico 2 W, lwIP in the background (pico_cyw43_arch_lwip_threadsafe_background), with the Pico SDK of PICO_SDK_PATH (its toolchain: PICO_TOOLCHAIN_PATH or the PATH), or else the SDK and toolchain the Raspberry Pi Pico VS Code extension installs",
+      "generator": "Ninja",
+      "binaryDir": "build/pico2-w-background",
+      "cacheVariables": {
+        "PICO_BOARD": "pico2_w",
+        "OTELNET_PICO_POLL": "OFF",
         "CMAKE_BUILD_TYPE": "Release"
       }
     },
@@ -92,7 +118,9 @@
     { "name": "esp-idf-client", "configurePreset": "esp-idf-client" },
     { "name": "esp-idf-comport-bridge", "configurePreset": "esp-idf-comport-bridge" },
     { "name": "pico-w", "configurePreset": "pico-w" },
+    { "name": "pico-w-background", "configurePreset": "pico-w-background" },
     { "name": "pico2-w", "configurePreset": "pico2-w" },
+    { "name": "pico2-w-background", "configurePreset": "pico2-w-background" },
     { "name": "desktop", "configurePreset": "desktop", "configuration": "Debug" }
   ],
   "testPresets": [

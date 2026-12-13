@@ -16,6 +16,7 @@
 #include "pico/stdlib.h"
 
 #include "example_pico.h"
+#include "otelnet_pico_w.h"
 
 /* Your network, in a file git ignores: copy wifi_credentials.example.h to wifi_credentials.h. */
 #if defined(__has_include)
@@ -24,6 +25,17 @@
 #endif
 #endif
 #include "wifi_credentials.h"
+
+/** Wait @p ms with lwIP and the WiFi driver still running: polled here with the poll
+ *  architecture (OTELNET_PICO_POLL()), in the background otherwise. */
+static void example_pico_pause_ms(uint32_t ms) {
+  absolute_time_t until = make_timeout_time_ms(ms);
+
+  while (!time_reached(until)) {
+    OTELNET_PICO_POLL();
+    cyw43_arch_wait_for_work_until(until);
+  }
+}
 
 bool example_pico_wifi_join(void) {
   uint32_t start;
@@ -53,7 +65,7 @@ bool example_pico_wifi_join(void) {
           elapsed + EXAMPLE_PICO_JOIN_RETRY_MS >= EXAMPLE_PICO_JOIN_TIMEOUT_MS) {
         break;
       }
-      sleep_ms(EXAMPLE_PICO_JOIN_RETRY_MS);
+      example_pico_pause_ms(EXAMPLE_PICO_JOIN_RETRY_MS);
       elapsed += EXAMPLE_PICO_JOIN_RETRY_MS;
     }
     if (err == PICO_OK) {

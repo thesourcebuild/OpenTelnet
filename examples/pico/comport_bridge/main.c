@@ -132,7 +132,10 @@ int main(void) {
 
       printf("OpenTelnet COM-PORT bridge on port %u\n", (unsigned)BRIDGE_PORT);
       for (;;) {
-        int32_t ev = otelnet_pico_server_poll(&s_server);
+        int32_t ev;
+
+        OTELNET_PICO_POLL(); /* lwIP's work, when the main loop runs it */
+        ev = otelnet_pico_server_poll(&s_server);
 
         if (ev == OTELNET_PICO_CONNECTED) {
           example_port_t port;
