@@ -1,0 +1,11 @@
+prefix=@OTELNET_PC_PREFIX@
+libdir=@OTELNET_PC_LIBDIR@
+includedir=@OTELNET_PC_INCLUDEDIR@
+
+Name: otelnet-socket
+Description: OpenTelnet's socket port: POSIX sockets and Winsock
+URL: https://github.com/thesourcebuild/OpenTelnet
+Version: @PROJECT_VERSION@
+Requires: otelnet = @PROJECT_VERSION@
+Cflags: -I${includedir}/otelnet
+Libs: -L${libdir} -lotelnet_socket@OTELNET_PC_SOCKET_LIBS@

@@ -98,9 +98,11 @@ _ST_IAC = 1
 _ST_VERB = 2
 _ST_SB = 3
 _ST_SB_IAC = 4
+_ST_CR = 5      # CR received with text input on: LF or NUL may follow
 
 _IAC_IAC = bytes((op.CMD_IAC, op.CMD_IAC))
 _CR_NUL = bytes((op.NVT_CR, op.NVT_NUL))
+_CR_LF = bytes((op.NVT_CR, op.NVT_LF))
 
 _SENDABLE = (
     op.CMD_NOP, op.CMD_BRK, op.CMD_IP, op.CMD_AO, op.CMD_AYT, op.CMD_EC, op.CMD_EL,
@@ -226,6 +228,7 @@ class Telnet:
             self._verb = 0
             self._give_up = max(sb_size, SB_GIVE_UP_DEFAULT)
             self._sb_while_asked = False
+            self._text_input = False
             self._received = False
             self._ayt_done = False
             self._status_done = False
@@ -268,6 +271,18 @@ class Telnet:
         yet, as BSD's telnet client does (otelnet_set_sb_while_asked()). Off by default."""
         self._sb_while_asked = bool(on)
 
+    def set_text_input(self, on):
+        """While the peer's BINARY is off, read CR LF as LF and CR NUL as CR, so a line ends
+        in one byte (otelnet_set_text_input()). A CR is held until the byte after it comes;
+        a CR followed by anything else is read as CR and that byte. Off by default: CR LF is
+        read as CR LF. Turning it off while a CR is held makes that CR the data byte waiting
+        for read() or read_into()."""
+        self._text_input = bool(on)
+        if not self._text_input and self._state == _ST_CR:
+            # While one is held, no data byte is waiting (the decoder stops at one)
+            self._state = _ST_DATA
+            self._data = op.NVT_CR
+
     # ── Reading ──────────────────────────────────────────────────────────────
 
     def available(self):
@@ -278,9 +293,7 @@ class Telnet:
             self._begin_call()
             while not stop:
                 if self._rx_pos < self._rx_len:
-                    b = self._rx[self._rx_pos]
-                    self._rx_pos += 1
-                    out = self._process_byte(b)
+                    out = self._decode_next()
                     if out >= 0:
                         self._data = out
                         stop = True
@@ -322,8 +335,7 @@ class Telnet:
                             and not self._is_data_ahead():
                         stop = True
                     else:
-                        self._rx_pos += 1
-                        out = self._process_byte(b)
+                        out = self._decode_next()
                         if out >= 0:
                             buf[count] = out
                             count += 1
@@ -350,7 +362,16 @@ class Telnet:
         bytes or more with nothing to escape is sent straight from data in one send, so a
         long write stays one send instead of many buffer-sized ones."""
         rc = ERR
-        if not self.ended and self._tx_send(self._put_data(data)):
+        if not self.ended and self._tx_send(self._put_data(data, False)):
+            rc = len(data)
+        return rc
+
+    def write_text(self, data):
+        """Send text: as write(), and a LF no CR comes before in this write as CR LF, the
+        Telnet end of line, BINARY or not (a terminal needs both to start a new line). A CR
+        LF already in data stays as it is. Never flushes. len(data), or ERR."""
+        rc = ERR
+        if not self.ended and self._tx_send(self._put_data(data, True)):
             rc = len(data)
         return rc
 
@@ -490,10 +511,11 @@ class Telnet:
             self.end()
         return rc
 
-    def _put_data(self, data):
+    def _put_data(self, data, text):
         """Data into the output: 0xFF doubled, and while our BINARY is off a CR no LF follows
-        within data as CR NUL (RFC 854). write() and the AYT answer. False once a send
-        failed."""
+        within data as CR NUL (RFC 854); with text, also a LF no CR comes before within data
+        as CR LF, BINARY or not (write_text()). write() and the AYT answer. False once a
+        send failed."""
         view = memoryview(data)
         n = len(data)
         start = 0
@@ -506,6 +528,8 @@ class Telnet:
                 escaped = _IAC_IAC
             elif not self.bin_tx and b == op.NVT_CR and (i + 1 >= n or data[i + 1] != op.NVT_LF):
                 escaped = _CR_NUL
+            elif text and b == op.NVT_LF and (i == 0 or data[i - 1] != op.NVT_CR):
+                escaped = _CR_LF
             if escaped is not None:
                 ok = self._write_run(view[start:i]) and self._tx_put(escaped)
                 start = i + 1
@@ -647,6 +671,19 @@ class Telnet:
                 (self._ec_el_mapped and nxt in (op.CMD_EC, op.CMD_EL))
         return data
 
+    def _decode_next(self):
+        """The next raw byte through the parser (there is one): the data byte it gives, or
+        -1. A CR held for text input that neither LF nor NUL follows comes out alone first,
+        and the byte is left to decode next (RFC 854 allows only those two after CR)."""
+        b = self._rx[self._rx_pos]
+        if self._state == _ST_CR and b != op.NVT_LF and b != op.NVT_NUL:
+            self._state = _ST_DATA
+            out = op.NVT_CR
+        else:
+            self._rx_pos += 1
+            out = self._process_byte(b)
+        return out
+
     def _process_byte(self, b):
         """One raw byte through the parser: the data byte it gives, or -1."""
         out = -1
@@ -654,6 +691,9 @@ class Telnet:
         if st == _ST_DATA:
             if b == op.CMD_IAC:
                 self._state = _ST_IAC
+            elif b == op.NVT_CR and self._text_input and not self.bin_rx:
+                # Held: the byte after it says what it is (set_text_input())
+                self._state = _ST_CR
             elif b != op.NVT_NUL or self.bin_rx:
                 out = b
         elif st == _ST_IAC:
@@ -676,6 +716,11 @@ class Telnet:
             else:
                 self._warn(WARN_SB_CUT, self._sb[0] if self._sb_len > 0 else None)
                 out = self._command(b)
+        elif st == _ST_CR:
+            # LF or NUL (_decode_next() takes any other byte after a CR alone): CR LF is a
+            # new line, read as LF; CR NUL is a carriage return alone, read as CR
+            self._state = _ST_DATA
+            out = op.NVT_LF if b == op.NVT_LF else op.NVT_CR
         else:
             self._state = _ST_DATA
         return out
@@ -702,7 +747,7 @@ class Telnet:
             elif not self._ayt_done:
                 # The answer is data: escaped like write()'s, then flushed
                 self._ayt_done = True
-                self._end_message(not self.ended and self._put_data(self._ayt), True)
+                self._end_message(not self.ended and self._put_data(self._ayt, False), True)
         elif b in (op.CMD_EC, op.CMD_EL):
             if self._ec_el_mapped:
                 out = self._ec_byte if b == op.CMD_EC else self._el_byte

@@ -19,6 +19,10 @@ C99 with static memory, and a Python twin for CPython and MicroPython.
   one for a side we have asked for and are still waiting on, as BSD's telnet client does,
   for peers such as telnetlib3's server that send SEND without answering our WILL. The
   side's negotiation state doesn't change.
+- **Text in and out.** `otelnet_write_text()` (Python `write_text()`) sends a C string's
+  newline as CR LF, the Telnet end of line. `otelnet_set_text_input(t, true)` (Python
+  `set_text_input(True)`) reads CR LF as LF and CR NUL as CR, so a line ends in one byte.
+  Both leave `otelnet_write()` and the default reading byte for byte.
 - **Not here:** TCP Urgent and the Synch (DM is a no-op), and GA, which OpenTelnet never
   sends.
 
@@ -93,6 +97,45 @@ micropython tests/test_port_mp.py       # the MicroPython port (unix port) over 
 The socket port's loopback test (`test_otelnet_socket`) runs with the C tests; the send
 deadline case takes 5 s.
 
+## Install
+
+The desktop build installs the two libraries (`otelnet`, `otelnet_socket`), their headers
+(in `include/otelnet`), a CMake package and pkg-config files, and `otelnet_proxy`:
+
+```sh
+cmake --install build/desktop --prefix <folder>       # add --config Debug for Visual Studio
+```
+
+A CMake project then finds it with `find_package(OpenTelnet)` (give the folder in
+`CMAKE_PREFIX_PATH`) and links `OpenTelnet::otelnet`, or `OpenTelnet::otelnet_socket` for the
+socket port too. Without CMake, `pkg-config --cflags --libs otelnet-socket` (or `otelnet`)
+gives the flags. Either way a program includes `"otelnet.h"`, as it does when it adds
+OpenTelnet's folder with `add_subdirectory()`, which installs nothing (`OTELNET_INSTALL`
+is off there).
+
+## otelnet_proxy
+
+A Telnet proxy that shows the traffic, for seeing how two Telnet implementations talk: the
+client connects to the proxy, the proxy connects to the server, and every byte goes through
+unchanged while each side's is printed, decoded:
+
+```text
+$ otelnet_proxy 2300 localhost 23
+proxy: listening on port 2300, for localhost port 23
+proxy: a client connected
+proxy: connected to localhost port 23
+server: DO NAWS
+client: WILL NAWS
+client: SB NAWS 80x24
+server: SB TTYPE SEND
+client: SB TTYPE IS "XTERM"
+client: "ls\r\n"
+```
+
+It takes no part in the protocol, runs one session at a time (a client that comes meanwhile
+is turned away), and listens on every IPv4 address of the machine. It is built with the
+desktop build (`build/desktop/tools/proxy`), and installed with it.
+
 The project builds the ESP-IDF and Pico W examples too, each platform from its own preset
 ([examples/README.md](examples/README.md)).
 
@@ -104,11 +147,12 @@ The project builds the ESP-IDF and Pico W examples too, each platform from its o
 | --- | --- |
 | `src/` | The C library: `otelnet_opcodes`, `otelnet_core`, `otelnet_opt_*`, `otelnet_server`, `otelnet_client` (`otelnet.h` includes them all); the Arduino port |
 | `ports/` | The socket port, the ESP-IDF component, the Pico W port |
-| `cmake/` | `otelnet_sources.cmake`: the C sources, for every build that compiles them |
+| `cmake/` | `otelnet_sources.cmake`: the C sources and public headers, for every build that compiles them; the install's CMake package and pkg-config templates |
 | `CMakePresets.json` | The project's builds: desktop, each ESP-IDF example, the Pico W examples per board |
 | `python/otelnet/` | The Python twin and the CPython port, with type stubs |
 | `micropython/` | The MicroPython port |
 | `examples/` | Servers, clients and COM-PORT bridges for every port ([examples/README.md](examples/README.md)) |
+| `tools/proxy/` | `otelnet_proxy`, a Telnet proxy that shows the traffic |
 | `tests/` | C and Python tests; `tests/vectors/` holds the cases both run |
 
 ## References

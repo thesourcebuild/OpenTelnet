@@ -168,6 +168,7 @@ static void setup(const v_case_t *c) {
     otelnet_set_sb_give_up(h_t, c->give_up);
   }
   otelnet_set_sb_while_asked(h_t, c->sb_while_asked);
+  otelnet_set_text_input(h_t, c->text_input);
   if (c->set_ayt) {
     otelnet_server_set_ayt_answer(&h_srv, c->ayt, c->ayt_len);
   }
@@ -198,6 +199,10 @@ static int32_t call(const v_step_t *s) {
     rc = otelnet_send_sb(h_t, (uint8_t)a[0], s->bytes, s->bytes_len);
   } else if (strcmp(s->call, "write") == 0) {
     rc = otelnet_write(h_t, s->bytes, s->bytes_len);
+  } else if (strcmp(s->call, "write_text") == 0) {
+    rc = otelnet_write_text(h_t, s->bytes, s->bytes_len);
+  } else if (strcmp(s->call, "set_text_input") == 0) {
+    otelnet_set_text_input(h_t, a[0] != 0);
   } else if (strcmp(s->call, "flush") == 0) {
     rc = otelnet_flush(h_t);
   } else if (strcmp(s->call, "server_negotiate") == 0) {

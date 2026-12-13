@@ -1,0 +1,10 @@
+prefix=@OTELNET_PC_PREFIX@
+libdir=@OTELNET_PC_LIBDIR@
+includedir=@OTELNET_PC_INCLUDEDIR@
+
+Name: otelnet
+Description: OpenTelnet: the Telnet protocol (RFC 854, RFC 1143) and its options, in C99 with static memory
+URL: https://github.com/thesourcebuild/OpenTelnet
+Version: @PROJECT_VERSION@
+Cflags: -I${includedir}/otelnet
+Libs: -L${libdir} -lotelnet

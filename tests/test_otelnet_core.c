@@ -290,6 +290,26 @@ static void test_read_into_stops_before_control(void) {
   ASSERT(!otelnet_pending(h_t));
 }
 
+static void test_read_into_gives_a_held_cr_first(void) {
+  static const uint8_t raw[] = {'a', OTELNET_NVT_CR, IAC, DO, OTELNET_OPT_TM, 'b'};
+  static const uint8_t first[] = {'a', OTELNET_NVT_CR};
+  static const uint8_t will_tm[] = {IAC, WILL, OTELNET_OPT_TM};
+  uint8_t buf[16];
+  uint8_t out[H_BUF_SIZE];
+
+  TEST_START("read_into_gives_a_held_cr_first");
+  h_open_server(0U, false, true);
+  otelnet_set_text_input(h_t, true);
+  h_peer_send(raw, sizeof(raw));
+  ASSERT_EQ(otelnet_read_into(h_t, buf, sizeof(buf)), 2); /* "a" CR, stops at DO TM */
+  ASSERT_BYTES(buf, 2, first);
+  ASSERT_EQ(h_sent(out), 0);
+  ASSERT_EQ(otelnet_read_into(h_t, buf, sizeof(buf)), 1); /* answers, then "b" */
+  ASSERT_BYTES(out, h_sent(out), will_tm);
+  ASSERT_EQ(buf[0], 'b');
+  ASSERT(!otelnet_pending(h_t));
+}
+
 /*=======================================================================================
  * Registration and init
  *=======================================================================================*/
@@ -408,7 +428,7 @@ static void digest_bytes(const uint8_t *p, size_t n) {
 
 /** The digest of test_random_streams: the Python twin must give the same. A change to the
  *  protocol changes it in both; a difference between the two is a twin out of step. */
-#define RANDOM_DIGEST 0x95BE3F23U
+#define RANDOM_DIGEST 0xCD0166D5U
 
 static void test_random_streams(void) {
   uint8_t raw[600];
@@ -425,6 +445,7 @@ static void test_random_streams(void) {
     int32_t rc;
 
     h_open_server(chunk, (round % 2) == 0, (round % 3) != 0);
+    otelnet_set_text_input(h_t, (round % 4) == 1);
     for (size_t i = 0; i < len; i++) {
       raw[i] = random_byte();
     }
@@ -432,7 +453,7 @@ static void test_random_streams(void) {
     rc = otelnet_available(h_t);
     while (rc > 0 || (rc == 0 && h_fake.in_pos < h_fake.in_len)) {
       bounds_kept = bounds_kept && h_t->rx_len <= H_RX_SIZE && h_t->rx_pos <= h_t->rx_len &&
-                    h_t->state <= 4U && h_t->sb_len <= H_SB_SIZE && !h_t->in_handler;
+                    h_t->state <= 5U && h_t->sb_len <= H_SB_SIZE && !h_t->in_handler;
       if (rc > 0) {
         int32_t b = otelnet_read(h_t);
         uint8_t byte = (uint8_t)b;
@@ -757,6 +778,7 @@ int main(void) {
   RUN(test_end_inside_the_handler);
   RUN(test_handler_changes_take_effect_next);
   RUN(test_read_into_stops_before_control);
+  RUN(test_read_into_gives_a_held_cr_first);
 
   printf("\n--- registration, init ---\n");
   RUN(test_use_refusals);

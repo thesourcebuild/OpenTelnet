@@ -1,0 +1,10 @@
+# OpenTelnet's CMake package, installed by its CMakeLists.txt. find_package(OpenTelnet) gives
+#   OpenTelnet::otelnet         the protocol (no I/O)
+#   OpenTelnet::otelnet_socket  the socket port (POSIX sockets, Winsock), with otelnet
+# Both are static libraries; their headers are included as "otelnet.h", "otelnet_socket.h".
+
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/OpenTelnetTargets.cmake")
+
+check_required_components(OpenTelnet)

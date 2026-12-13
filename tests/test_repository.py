@@ -61,6 +61,15 @@ def test_sources_list_every_c_file():
     assert sorted(listed) == sorted(present)
 
 
+def test_sources_list_every_public_header():
+    # The headers the install copies: every header of src/ but the library's own and the
+    # Arduino port's
+    listed = re.findall(r"(?m)^\s+(otelnet\w*\.h)\s*$", read("cmake", "otelnet_sources.cmake"))
+    present = [n for n in os.listdir(os.path.join(ROOT, "src")) if n.endswith(".h") and
+               n not in ("otelnet_internal.h", "otelnet_arduino.h")]
+    assert sorted(listed) == sorted(present)
+
+
 def test_no_static_mutable_data():
     # Each connection's state is the caller's: a static variable that isn't const would be
     # shared by every connection (and every task)

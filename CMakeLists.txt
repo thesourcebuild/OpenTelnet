@@ -84,6 +84,11 @@ endif()
 
 option(OTELNET_BUILD_TESTS "Build OpenTelnet's tests" ${OTELNET_TOP_LEVEL})
 option(OTELNET_BUILD_EXAMPLES "Build OpenTelnet's desktop examples" ${OTELNET_TOP_LEVEL})
+option(OTELNET_BUILD_TOOLS "Build OpenTelnet's tools (otelnet_proxy)" ${OTELNET_TOP_LEVEL})
+option(OTELNET_INSTALL "Install OpenTelnet: libraries, headers, CMake package, pkg-config, tools"
+       ${OTELNET_TOP_LEVEL})
+
+include(GNUInstallDirs)
 
 # ---------------------------------------------------------------------------------------
 #  otelnet: the protocol (no I/O). Always static: there is no DLL export macro, so it is
@@ -94,7 +99,8 @@ list(TRANSFORM OTELNET_SOURCE_FILES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/src/
      OUTPUT_VARIABLE OTELNET_SOURCES)
 
 add_library(otelnet STATIC ${OTELNET_SOURCES})
-target_include_directories(otelnet PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(otelnet PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+                                          $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/otelnet>)
 set_target_properties(otelnet PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 
 # ---------------------------------------------------------------------------------------
@@ -102,7 +108,9 @@ set_target_properties(otelnet PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_
 #  Winsock itself, so a project that adds OpenTelnet needs nothing more.
 # ---------------------------------------------------------------------------------------
 add_library(otelnet_socket STATIC ports/socket/otelnet_socket.c)
-target_include_directories(otelnet_socket PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ports/socket)
+target_include_directories(otelnet_socket
+                           PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/ports/socket>
+                                  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/otelnet>)
 target_link_libraries(otelnet_socket PUBLIC otelnet)
 if(WIN32)
   target_link_libraries(otelnet_socket PUBLIC ws2_32)
@@ -140,7 +148,7 @@ if(OTELNET_BUILD_TESTS)
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/gen_vectors.py ${OTELNET_VECTORS}
     COMMENT "Generating otelnet_vectors.h")
 
-  foreach(test test_otelnet_core test_otelnet_vectors test_otelnet_socket)
+  foreach(test test_otelnet_core test_otelnet_vectors test_otelnet_socket test_otelnet_trace)
     add_executable(${test} tests/${test}.c tests/harness.c)
     target_link_libraries(${test} PRIVATE otelnet otelnet_socket)
     target_include_directories(${test} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -154,6 +162,16 @@ if(OTELNET_BUILD_TESTS)
   endforeach()
   target_sources(test_otelnet_vectors PRIVATE ${OTELNET_VECTORS_H})
   target_include_directories(test_otelnet_vectors PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+  # otelnet_proxy's decoder, whatever OTELNET_BUILD_TOOLS says
+  target_sources(test_otelnet_trace PRIVATE tools/proxy/otelnet_trace.c)
+  target_include_directories(test_otelnet_trace PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools/proxy)
+endif()
+
+# ---------------------------------------------------------------------------------------
+#  Tools: otelnet_proxy, a Telnet proxy that shows the traffic
+# ---------------------------------------------------------------------------------------
+if(OTELNET_BUILD_TOOLS)
+  add_subdirectory(tools/proxy)
 endif()
 
 # ---------------------------------------------------------------------------------------
@@ -161,4 +179,68 @@ endif()
 # ---------------------------------------------------------------------------------------
 if(OTELNET_BUILD_EXAMPLES)
   add_subdirectory(examples/desktop)
+endif()
+
+# ---------------------------------------------------------------------------------------
+#  Install: the two libraries and their headers, a CMake package (find_package(OpenTelnet):
+#  OpenTelnet::otelnet, OpenTelnet::otelnet_socket), pkg-config files (otelnet,
+#  otelnet-socket) and the tools. The headers go in <includedir>/otelnet, which the package
+#  and the pkg-config files both name, so a program includes "otelnet.h" there as it does in
+#  a build that adds OpenTelnet's folder.
+# ---------------------------------------------------------------------------------------
+if(OTELNET_INSTALL)
+  include(CMakePackageConfigHelpers)
+  set(OTELNET_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/OpenTelnet)
+
+  list(TRANSFORM OTELNET_HEADER_FILES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/src/
+       OUTPUT_VARIABLE OTELNET_HEADERS)
+  install(TARGETS otelnet otelnet_socket EXPORT OpenTelnetTargets
+          ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(FILES ${OTELNET_HEADERS} ${CMAKE_CURRENT_SOURCE_DIR}/ports/socket/otelnet_socket.h
+          DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/otelnet)
+  install(EXPORT OpenTelnetTargets NAMESPACE OpenTelnet:: DESTINATION ${OTELNET_CMAKE_DIR})
+
+  # Before 1.0 a new minor version may change the API; from 1.0, only a new major version
+  if(PROJECT_VERSION_MAJOR EQUAL 0)
+    set(OTELNET_COMPATIBILITY SameMinorVersion)
+  else()
+    set(OTELNET_COMPATIBILITY SameMajorVersion)
+  endif()
+  configure_package_config_file(cmake/OpenTelnetConfig.cmake.in
+                                ${CMAKE_CURRENT_BINARY_DIR}/OpenTelnetConfig.cmake
+                                INSTALL_DESTINATION ${OTELNET_CMAKE_DIR})
+  write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/OpenTelnetConfigVersion.cmake
+                                   VERSION ${PROJECT_VERSION}
+                                   COMPATIBILITY ${OTELNET_COMPATIBILITY})
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/OpenTelnetConfig.cmake
+                ${CMAKE_CURRENT_BINARY_DIR}/OpenTelnetConfigVersion.cmake
+          DESTINATION ${OTELNET_CMAKE_DIR})
+
+  # pkg-config: with relative install folders (the usual), the prefix is found from where the
+  # .pc file is (${pcfiledir}), so the files stay right wherever the install goes
+  # (cmake --install --prefix, a package's staging folder).
+  if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}" OR IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
+    set(OTELNET_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+    set(OTELNET_PC_LIBDIR "${CMAKE_INSTALL_FULL_LIBDIR}")
+    set(OTELNET_PC_INCLUDEDIR "${CMAKE_INSTALL_FULL_INCLUDEDIR}")
+  else()
+    file(RELATIVE_PATH OTELNET_PC_UP /prefix/${CMAKE_INSTALL_LIBDIR}/pkgconfig /prefix)
+    string(REGEX REPLACE "/$" "" OTELNET_PC_UP "${OTELNET_PC_UP}")
+    set(OTELNET_PC_PREFIX "\${pcfiledir}/${OTELNET_PC_UP}")
+    set(OTELNET_PC_LIBDIR "\${prefix}/${CMAKE_INSTALL_LIBDIR}")
+    set(OTELNET_PC_INCLUDEDIR "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+  endif()
+  if(WIN32)
+    set(OTELNET_PC_SOCKET_LIBS " -lws2_32")
+  else()
+    set(OTELNET_PC_SOCKET_LIBS "")
+  endif()
+  configure_file(cmake/otelnet.pc.in ${CMAKE_CURRENT_BINARY_DIR}/otelnet.pc @ONLY)
+  configure_file(cmake/otelnet-socket.pc.in ${CMAKE_CURRENT_BINARY_DIR}/otelnet-socket.pc @ONLY)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/otelnet.pc ${CMAKE_CURRENT_BINARY_DIR}/otelnet-socket.pc
+          DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+
+  if(OTELNET_BUILD_TOOLS)
+    install(TARGETS otelnet_proxy RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  endif()
 endif()

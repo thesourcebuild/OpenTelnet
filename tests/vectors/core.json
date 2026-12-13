@@ -354,6 +354,65 @@
       ]
     },
     {
+      "name": "text_output_ends_lines_with_cr_lf",
+      "rfc": "RFC 854 page 11",
+      "setup": "server",
+      "steps": [
+        {"call": "write_text", "bytes": "61 0A 62 0D 0A 0D 63 0A 0A FF", "rc": 10,
+         "out": "61 0D 0A 62 0D 0A 0D 00 63 0D 0A 0D 0A FF FF"},
+        {"call": "write_text", "bytes": "0A", "rc": 1, "out": "0D 0A"},
+        {"call": "write_text", "bytes": "64 0D", "rc": 2, "out": "64 0D 00"},
+        {"call": "write_text", "bytes": "", "rc": 0}
+      ]
+    },
+    {
+      "name": "text_output_in_binary",
+      "rfc": "RFC 856",
+      "setup": "bare",
+      "use": [{"option": "binary", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 00", "out": "FF FB 00", "events": "OPTION 0 local on"},
+        {"call": "write_text", "bytes": "61 0D 62 0A FF", "rc": 5, "out": "61 0D 62 0D 0A FF FF"}
+      ]
+    },
+    {
+      "name": "text_input_reads_cr_lf_as_lf",
+      "rfc": "RFC 854 page 11",
+      "setup": "server",
+      "text_input": true,
+      "steps": [
+        {"in": "61 0D 0A 62 0D 00 63 0D 0D 0A 00", "data": "61 0A 62 0D 63 0D 0A"}
+      ]
+    },
+    {
+      "name": "text_input_holds_a_cr_for_the_byte_after_it",
+      "rfc": "RFC 854 page 11",
+      "setup": "server",
+      "text_input": true,
+      "steps": [
+        {"in": "61 0D", "data": "61"},
+        {"in": "0A", "data": "0A"},
+        {"in": "0D"},
+        {"in": "00", "data": "0D"},
+        {"in": "0D 62 0D FF FF 0D FF F7 64", "data": "0D 62 0D FF 0D 64", "events": "COMMAND EC"},
+        {"in": "0D"},
+        {"call": "set_text_input", "args": [0]},
+        {"in": "0A", "data": "0D 0A"}
+      ]
+    },
+    {
+      "name": "text_input_leaves_binary_alone",
+      "rfc": "RFC 856",
+      "setup": "bare",
+      "text_input": true,
+      "use": [{"option": "binary", "policy": "remote"}],
+      "steps": [
+        {"in": "0D 0A", "data": "0A"},
+        {"in": "FF FB 00", "out": "FF FD 00", "events": "OPTION 0 remote on"},
+        {"in": "61 0D 0A 0D 00", "data": "61 0D 0A 0D 00"}
+      ]
+    },
+    {
       "name": "send_command_refusals",
       "rfc": "RFC 854, RFC 858",
       "setup": "server",

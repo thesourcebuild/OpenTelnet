@@ -13,10 +13,11 @@ and the Python twin run the same cases under the same names:
   process, with OpenTelnet's server and client roles at the two ends. The embedded ports
   (Pico W, ESP-IDF, Arduino) are build-checked through the examples and checked on the
   boards.
+- **Tool cases** (`tests/test_otelnet_trace.c`): `otelnet_proxy`'s decoder, C alone.
 - **Repository checks** (`tests/test_tables.py`, `tests/test_repository.py`): the C and
   Python tables agree entry by entry, the stubs match their modules, the versions agree,
-  the C has no static mutable data, the build files list every source, and this file lists
-  every case.
+  the C has no static mutable data, the build files list every source and public header,
+  and this file lists every case.
 
 `tests/test_repository.py` fails when a case is missing here.
 
@@ -77,6 +78,11 @@ and the Python twin run the same cases under the same names:
 | `output_escapes_iac` | RFC 854 |
 | `bare_cr_is_sent_as_cr_nul` | RFC 854 page 11 |
 | `binary_output_is_not_mapped` | RFC 856 |
+| `text_output_ends_lines_with_cr_lf` | RFC 854 page 11: write_text()'s LF as CR LF, CR NUL kept |
+| `text_output_in_binary` | RFC 856: write_text()'s LF as CR LF with our BINARY on too |
+| `text_input_reads_cr_lf_as_lf` | RFC 854 page 11: set_text_input(), CR LF as LF, CR NUL as CR |
+| `text_input_holds_a_cr_for_the_byte_after_it` | RFC 854 page 11: a CR held across receives, before a command, and given up when turned off |
+| `text_input_leaves_binary_alone` | RFC 856: the peer's BINARY on, every byte as it is |
 | `send_command_refusals` | RFC 854, RFC 858 |
 | `protocol_replies_are_flushed` | OpenTelnet: every automatic reply is flushed |
 | `sb_while_asked_off_ignores_an_asked_side` | RFC 1143 section 7: by default a block needs the side on |
@@ -152,14 +158,29 @@ and the Python twin run the same cases under the same names:
 | `end_inside_the_handler` | B3: otelnet_end() inside the handler: no further event |
 | `handler_changes_take_effect_next` | B3: otelnet_use() and set_handler() inside the handler |
 | `read_into_stops_before_control` | RFC 860; B3: read_into's two steps |
+| `read_into_gives_a_held_cr_first` | RFC 860: with set_text_input(), a CR held comes out before the command after it |
 | `use_refusals` | B3: full table, min_sb, duplicate, ONE_SHOT misuse, a missing state; the server's and the client's minimums |
 | `init_starts_clean` | B3: otelnet_init() clears everything |
 | `names` | B2: the lookups, IANA registry 2022-03-16, RFC 1184, RFC 2941, RFC 2946 |
-| `random_streams` | B8: 400 random streams, the bounds kept, and the same digest in C and Python |
+| `random_streams` | B8: 400 random streams (a quarter with set_text_input()), the bounds kept, and the same digest in C and Python |
 | `every_cut_payload` | B8: a message of each option cut at every length, every option on both sides (ASan) |
 | `random_all_options` | B8: 300 random streams through every option, the same digest in C and Python |
 | `python_values_outside_a_byte_are_refused` | Python alone (C's uint8_t can't hold them): send_sb, send_key, set_slc and forwards refuse values outside 0..255 instead of raising; map_ec_el takes bytes as C does; a short SLC table fails at construction |
 | `environ_swap_is_the_old_options_alone` | RFC 1571, RFC 1572: a server's swapped VAR and VALUE apply to the old ENVIRON only, even with one state given to both |
+
+## Tool cases: `test_otelnet_trace`
+
+`otelnet_proxy`'s decoder (`tools/proxy/otelnet_trace.c`), the lines it prints. A tool of the
+C build: there is no Python twin.
+
+| Case | Source |
+| --- | --- |
+| `trace_data_lines` | RFC 854: data as a C string, a line per LF and per feed, IAC IAC as 0xFF |
+| `trace_commands_and_negotiations` | RFC 854, RFC 855: commands by name, an unassigned one by number, options by their short names or numbers |
+| `trace_subnegotiations` | RFC 1073, RFC 1091, RFC 1572: NAWS as its window, IS / SEND / INFO named where the option has them, other bytes as text and hex |
+| `trace_elements_cut_across_feeds` | A command, a negotiation and a subnegotiation fed a byte at a time print as when fed whole |
+| `trace_unfinished_elements` | A subnegotiation cut by a command, and a command, a negotiation and a subnegotiation the connection's end leaves unfinished |
+| `trace_long_elements` | A subnegotiation past what is kept shows its start and its length; long data is cut into lines that fit |
 
 ## Port cases: `test_otelnet_socket`, `test_port_cpython`, `test_port_mp`
 

@@ -103,6 +103,7 @@ def setup(case):
     if case.get("give_up", 0) > 0:
         c.t.set_sb_give_up(case["give_up"])
     c.t.set_sb_while_asked(case.get("sb_while_asked", False))
+    c.t.set_text_input(case.get("text_input", False))
     if "ayt" in case:
         c.srv.set_ayt_answer(hex_bytes(case["ayt"]) or None)
     if "map_ec_el" in case:
@@ -131,6 +132,11 @@ def call(c, step):
         rc = t.send_sb(a[0], data)
     elif name == "write":
         rc = t.write(data)
+    elif name == "write_text":
+        rc = t.write_text(data)
+    elif name == "set_text_input":
+        t.set_text_input(a[0] != 0)
+        rc = 0
     elif name == "flush":
         rc = t.flush()
     elif name == "server_negotiate":
