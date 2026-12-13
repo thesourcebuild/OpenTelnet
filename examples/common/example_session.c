@@ -16,8 +16,8 @@
 static const char *const s_charsets[] = {"UTF-8", "US-ASCII"};
 
 static const char s_greeting[] =
-    "OpenTelnet example server.\r\n"
-    "Type a line: 'info' shows what your terminal told the server, 'quit' ends.\r\n";
+    "OpenTelnet example server.\n"
+    "Type a line: 'info' shows what your terminal told the server, 'quit' ends.\n";
 
 static void session_on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx);
 static void session_ttype(example_session_t *s, otelnet_t *t, const otelnet_event_t *ev);
@@ -61,8 +61,10 @@ int8_t example_session_start(example_session_t *s, const otelnet_io_t *io, examp
       const uint8_t both = (uint8_t)(OTELNET_POLICY_LOCAL | OTELNET_POLICY_REMOTE);
       bool ok;
 
-      /* The line editor's own keys for erase-character and erase-line. */
+      /* The line editor's own keys for erase-character and erase-line, and the client's
+       * typing read as text: each Enter one LF, whatever the client sends for it. */
       otelnet_server_map_ec_el(&s->srv, 0x08U, 0x15U);
+      otelnet_set_text_input(t, true);
       ok = (otelnet_use(t, &otelnet_opt_binary, NULL, both) == OTELNET_OK) &&
            (otelnet_use(t, &otelnet_opt_ttype, NULL, OTELNET_POLICY_REMOTE) == OTELNET_OK) &&
            (otelnet_use(t, &otelnet_opt_tspeed, NULL, OTELNET_POLICY_REMOTE) == OTELNET_OK) &&
@@ -239,9 +241,9 @@ static void session_option(example_session_t *s, otelnet_t *t, const otelnet_eve
 static void session_command(example_session_t *s, uint8_t cmd) {
   if (cmd == OTELNET_CMD_IP || cmd == OTELNET_CMD_ABORT) {
     s->line_len = 0U;
-    session_say(s, "^C\r\n> ");
+    session_say(s, "^C\n> ");
   } else if (cmd == OTELNET_CMD_EOF && s->line_len == 0U) {
-    session_say(s, "Bye.\r\n");
+    session_say(s, "Bye.\n");
     s->over = true;
   } else {
     /* BRK, SUSP, AO: logged only. */
@@ -263,34 +265,30 @@ static void session_echo(otelnet_t *t, bool on) {
 static void session_key(example_session_t *s, uint8_t b) {
   bool echo = otelnet_local_enabled(&s->srv.t, OTELNET_OPT_ECHO);
 
-  if (s->after_cr && (b == (uint8_t)'\n' || b == 0U)) {
-    s->after_cr = false; /* the rest of CR LF */
-  } else {
-    s->after_cr = (b == (uint8_t)'\r');
-    if (b == (uint8_t)'\r' || b == (uint8_t)'\n') {
-      if (echo) {
-        session_say(s, "\r\n");
-      }
-      session_line(s);
-    } else if (b == 0x08U || b == 0x7FU) {
-      session_erase(s, echo);
-    } else if (b == 0x15U) {
-      while (s->line_len > 0U) {
-        session_erase(s, echo);
-      }
-    } else if (b == 0x03U) {
-      session_command(s, OTELNET_CMD_IP);
-    } else if (b == 0x04U) {
-      session_command(s, OTELNET_CMD_EOF);
-    } else if (b >= 0x20U && s->line_len < EXAMPLE_SESSION_LINE) {
-      s->line[s->line_len] = (char)b;
-      s->line_len++;
-      if (echo && otelnet_write(&s->srv.t, &b, 1U) < 0) {
-        s->over = true;
-      }
-    } else {
-      /* Another control character, or a full line: ignored. */
+  if (b == (uint8_t)'\n') {
+    /* An end of line (text input reads each as one LF) */
+    if (echo) {
+      session_say(s, "\n");
     }
+    session_line(s);
+  } else if (b == 0x08U || b == 0x7FU) {
+    session_erase(s, echo);
+  } else if (b == 0x15U) {
+    while (s->line_len > 0U) {
+      session_erase(s, echo);
+    }
+  } else if (b == 0x03U) {
+    session_command(s, OTELNET_CMD_IP);
+  } else if (b == 0x04U) {
+    session_command(s, OTELNET_CMD_EOF);
+  } else if (b >= 0x20U && s->line_len < EXAMPLE_SESSION_LINE) {
+    s->line[s->line_len] = (char)b;
+    s->line_len++;
+    if (echo && otelnet_write(&s->srv.t, &b, 1U) < 0) {
+      s->over = true;
+    }
+  } else {
+    /* Another control character, or a full line: ignored. */
   }
 }
 
@@ -311,7 +309,7 @@ static void session_erase(example_session_t *s, bool echo) {
 static void session_line(example_session_t *s) {
   s->line[s->line_len] = '\0';
   if (strcmp(s->line, "quit") == 0) {
-    session_say(s, "Bye.\r\n");
+    session_say(s, "Bye.\n");
     s->over = true;
   } else if (strcmp(s->line, "info") == 0) {
     session_info(s);
@@ -321,7 +319,7 @@ static void session_line(example_session_t *s) {
     if (otelnet_write(&s->srv.t, (const uint8_t *)s->line, s->line_len) < 0) {
       s->over = true;
     }
-    session_say(s, "\r\n> ");
+    session_say(s, "\n> ");
   } else {
     session_say(s, "> ");
   }
@@ -334,52 +332,52 @@ static void session_info(example_session_t *s) {
   char text[2U * EXAMPLE_SESSION_TEXT + 32U];
 
   if (s->width != 0U || s->height != 0U) {
-    (void)snprintf(text, sizeof(text), "Window:         %ux%u\r\n", (unsigned)s->width,
+    (void)snprintf(text, sizeof(text), "Window:         %ux%u\n", (unsigned)s->width,
                    (unsigned)s->height);
   } else {
-    (void)snprintf(text, sizeof(text), "Window:         unknown\r\n");
+    (void)snprintf(text, sizeof(text), "Window:         unknown\n");
   }
   session_say(s, text);
-  (void)snprintf(text, sizeof(text), "Terminal type:  %s (%u sent)\r\n",
+  (void)snprintf(text, sizeof(text), "Terminal type:  %s (%u sent)\n",
                  (s->ttypes > 0U) ? s->ttype : "unknown", (unsigned)s->ttypes);
   session_say(s, text);
   if (s->have_speed) {
-    (void)snprintf(text, sizeof(text), "Terminal speed: %lu,%lu\r\n", (unsigned long)s->tx,
+    (void)snprintf(text, sizeof(text), "Terminal speed: %lu,%lu\n", (unsigned long)s->tx,
                    (unsigned long)s->rx_speed);
   } else {
-    (void)snprintf(text, sizeof(text), "Terminal speed: unknown\r\n");
+    (void)snprintf(text, sizeof(text), "Terminal speed: unknown\n");
   }
   session_say(s, text);
-  (void)snprintf(text, sizeof(text), "X display:      %s\r\n",
+  (void)snprintf(text, sizeof(text), "X display:      %s\n",
                  (s->display[0] != '\0') ? s->display : "unknown");
   session_say(s, text);
-  (void)snprintf(text, sizeof(text), "Character set:  %s\r\n",
+  (void)snprintf(text, sizeof(text), "Character set:  %s\n",
                  (s->charset_name[0] != '\0') ? s->charset_name : "not agreed");
   session_say(s, text);
-  (void)snprintf(text, sizeof(text), "Line mode:      %s\r\n",
+  (void)snprintf(text, sizeof(text), "Line mode:      %s\n",
                  !otelnet_remote_enabled(t, OTELNET_OPT_LINEMODE)
                      ? "off"
                      : (((otelnet_linemode_mode(t) & OTELNET_LM_MODE_EDIT) != 0U) ? "on, EDIT"
                                                                                   : "on"));
   session_say(s, text);
-  (void)snprintf(text, sizeof(text), "Binary:         %s, %s\r\n",
+  (void)snprintf(text, sizeof(text), "Binary:         %s, %s\n",
                  otelnet_remote_enabled(t, OTELNET_OPT_BINARY) ? "from you" : "not from you",
                  otelnet_local_enabled(t, OTELNET_OPT_BINARY) ? "to you" : "not to you");
   session_say(s, text);
-  (void)snprintf(text, sizeof(text), "Environment:    %lu variables\r\n",
+  (void)snprintf(text, sizeof(text), "Environment:    %lu variables\n",
                  (unsigned long)s->env_count);
   session_say(s, text);
   for (size_t i = 0U; i < s->env_count; i++) {
-    (void)snprintf(text, sizeof(text), "  %s%s%s%s\r\n", s->env[i].user ? "(user) " : "",
+    (void)snprintf(text, sizeof(text), "  %s%s%s%s\n", s->env[i].user ? "(user) " : "",
                    s->env[i].name, s->env[i].defined ? "=" : " (undefined)",
                    s->env[i].defined ? s->env[i].value : "");
     session_say(s, text);
   }
 }
 
-/** @brief Send text to the client; a failed send ends the session. */
+/** @brief Send text to the client, each newline as CR LF; a failed send ends the session. */
 static void session_say(example_session_t *s, const char *text) {
-  if (!s->over && otelnet_write(&s->srv.t, (const uint8_t *)text, strlen(text)) < 0) {
+  if (!s->over && otelnet_write_text(&s->srv.t, (const uint8_t *)text, strlen(text)) < 0) {
     s->over = true;
   }
 }

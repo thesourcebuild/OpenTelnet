@@ -26,8 +26,8 @@ TTYPES = 16       # the most terminal types asked for
 ENV_MAX = 8       # the environment variables kept
 LINE_MAX = 80     # the longest line typed
 
-GREETING = (b"OpenTelnet example server.\r\n"
-            b"Type a line: 'info' shows what your terminal told the server, 'quit' ends.\r\n")
+GREETING = (b"OpenTelnet example server.\n"
+            b"Type a line: 'info' shows what your terminal told the server, 'quit' ends.\n")
 
 
 class ComPort:
@@ -138,7 +138,6 @@ class Session:
         self.charset = ""
         self.env = []  # [user, name, value or None]
         self.line = bytearray()
-        self.after_cr = False
         self.over = False
 
     def start(self):
@@ -147,6 +146,7 @@ class Session:
         both = core.POLICY_LOCAL | core.POLICY_REMOTE
         remote = core.POLICY_REMOTE
         self.srv.map_ec_el(0x08, 0x15)  # the line editor's own keys for EC and EL
+        t.set_text_input(True)  # the client's typing as text: each Enter one LF
         ok = t.use(opt_binary.option, None, both) == core.OK and \
             t.use(opt_ttype.option, None, remote) == core.OK and \
             t.use(opt_tspeed.option, None, remote) == core.OK and \
@@ -256,9 +256,9 @@ class Session:
     def _command(self, cmd):
         if cmd in (op.CMD_IP, op.CMD_ABORT):
             self.line = bytearray()
-            self._say(b"^C\r\n> ")
+            self._say(b"^C\n> ")
         elif cmd == op.CMD_EOF and len(self.line) == 0:
-            self._say(b"Bye.\r\n")
+            self._say(b"Bye.\n")
             self.over = True
 
     def _echo(self, t, on):
@@ -269,13 +269,10 @@ class Session:
 
     def _key(self, b):
         echo = self.srv.t.local_enabled(op.OPT_ECHO)
-        after_cr = self.after_cr
-        self.after_cr = b == 0x0D
-        if after_cr and b in (0x0A, 0x00):
-            pass  # the rest of CR LF
-        elif b in (0x0D, 0x0A):
+        if b == 0x0A:
+            # An end of line (text input reads each as one LF)
             if echo:
-                self._say(b"\r\n")
+                self._say(b"\n")
             self._line()
         elif b in (0x08, 0x7F):
             self._erase(echo)
@@ -303,13 +300,13 @@ class Session:
         line = bytes(self.line)
         self.line = bytearray()
         if line == b"quit":
-            self._say(b"Bye.\r\n")
+            self._say(b"Bye.\n")
             self.over = True
         elif line == b"info":
             self._info()
             self._say(b"> ")
         elif line:
-            self._say(b"You typed: " + line + b"\r\n> ")
+            self._say(b"You typed: " + line + b"\n> ")
         else:
             self._say(b"> ")
 
@@ -332,9 +329,9 @@ class Session:
         for user, name, value in self.env:
             lines.append("  " + ("(user) " if user else "") + name +
                          ("=" + value if value is not None else " (undefined)"))
-        self._say(("\r\n".join(lines) + "\r\n").encode())
+        self._say(("\n".join(lines) + "\n").encode())
 
     def _say(self, data):
-        """Send to the client; a failed send ends the session."""
-        if not self.over and self.srv.t.write(data) < 0:
+        """Send text to the client, each newline as CR LF; a failed send ends the session."""
+        if not self.over and self.srv.t.write_text(data) < 0:
             self.over = True

@@ -202,13 +202,13 @@ def test_read_into_stops_before_control():
     assert not c.t.pending()
 
 
-def test_read_into_gives_a_held_cr_first():
+def test_read_into_text_input():
     c = Case()
     c.t.set_text_input(True)
-    c.send(bytes((ord("a"), op.NVT_CR, IAC, DO, op.OPT_TM, ord("b"))))
+    c.send(bytes((ord("a"), op.NVT_CR, IAC, DO, op.OPT_TM, op.NVT_LF, ord("b"))))
     buf = bytearray(16)
     assert c.t.read_into(buf) == 2
-    assert bytes(buf[:2]) == b"a\r"
+    assert bytes(buf[:2]) == b"a\n"
     assert c.sent() == b""
     assert c.t.read_into(buf) == 1
     assert c.sent() == bytes((IAC, WILL, op.OPT_TM))
@@ -314,7 +314,7 @@ def random_byte(rng):
 
 # The digest of test_random_streams: C gives the same (tests/test_otelnet_core.c). A change
 # to the protocol changes it in both; a difference between the two is a twin out of step.
-RANDOM_DIGEST = 0xCD0166D5
+RANDOM_DIGEST = 0xE276AF71
 
 
 def fnv1a(h, data):
@@ -338,7 +338,7 @@ def test_random_streams():
         rc = c.t.available()
         while rc > 0 or (rc == 0 and c.fake.pos < len(c.fake.inp)):
             assert c.t._rx_len <= RX_SIZE and c.t._rx_pos <= c.t._rx_len
-            assert c.t._state <= 5 and c.t._sb_len <= SB_SIZE and not c.t._in_handler
+            assert c.t._state <= 4 and c.t._sb_len <= SB_SIZE and not c.t._in_handler
             if rc > 0:
                 b = c.t.read()
                 assert b >= 0

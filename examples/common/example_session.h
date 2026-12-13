@@ -81,7 +81,6 @@ typedef struct {
   size_t env_count;                           /**< Variables in it. */
   char line[EXAMPLE_SESSION_LINE + 1U];       /**< The line being typed. */
   size_t line_len;                            /**< Its length. */
-  bool after_cr;                              /**< The last byte was CR (CR LF ends one line). */
   bool over;                                  /**< The client typed quit, or a send failed. */
 } example_session_t;
 

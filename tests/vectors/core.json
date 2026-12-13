@@ -376,40 +376,40 @@
       ]
     },
     {
-      "name": "text_input_reads_cr_lf_as_lf",
+      "name": "text_input_reads_each_end_of_line_as_lf",
       "rfc": "RFC 854 page 11",
       "setup": "server",
       "text_input": true,
       "steps": [
-        {"in": "61 0D 0A 62 0D 00 63 0D 0D 0A 00", "data": "61 0A 62 0D 63 0D 0A"}
+        {"in": "61 0D 0A 62 0D 00 63 0D 0D 0A 0A 64", "data": "61 0A 62 0A 63 0A 0A 0A 64"}
       ]
     },
     {
-      "name": "text_input_holds_a_cr_for_the_byte_after_it",
+      "name": "text_input_gives_an_end_of_line_at_once",
       "rfc": "RFC 854 page 11",
       "setup": "server",
       "text_input": true,
       "steps": [
-        {"in": "61 0D", "data": "61"},
+        {"in": "61 0D", "data": "61 0A"},
+        {"in": "0A"},
+        {"in": "0D", "data": "0A"},
+        {"in": "00 0A"},
         {"in": "0A", "data": "0A"},
-        {"in": "0D"},
-        {"in": "00", "data": "0D"},
-        {"in": "0D 62 0D FF FF 0D FF F7 64", "data": "0D 62 0D FF 0D 64", "events": "COMMAND EC"},
-        {"in": "0D"},
+        {"in": "0D 62 0D FF FF 0D FF F7 0A 64", "data": "0A 62 0A FF 0A 64", "events": "COMMAND EC"},
+        {"in": "0D", "data": "0A"},
         {"call": "set_text_input", "args": [0]},
-        {"in": "0A", "data": "0D 0A"}
+        {"in": "0A 0D 0A", "data": "0A 0D 0A"}
       ]
     },
     {
-      "name": "text_input_leaves_binary_alone",
+      "name": "text_input_with_binary",
       "rfc": "RFC 856",
       "setup": "bare",
       "text_input": true,
       "use": [{"option": "binary", "policy": "remote"}],
       "steps": [
-        {"in": "0D 0A", "data": "0A"},
         {"in": "FF FB 00", "out": "FF FD 00", "events": "OPTION 0 remote on"},
-        {"in": "61 0D 0A 0D 00", "data": "61 0D 0A 0D 00"}
+        {"in": "61 0D 0A 0D 00 62 00 0D 63 C3 A9 0A", "data": "61 0A 0A 62 0A 63 C3 A9 0A"}
       ]
     },
     {

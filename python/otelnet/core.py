@@ -98,7 +98,6 @@ _ST_IAC = 1
 _ST_VERB = 2
 _ST_SB = 3
 _ST_SB_IAC = 4
-_ST_CR = 5      # CR received with text input on: LF or NUL may follow
 
 _IAC_IAC = bytes((op.CMD_IAC, op.CMD_IAC))
 _CR_NUL = bytes((op.NVT_CR, op.NVT_NUL))
@@ -229,6 +228,7 @@ class Telnet:
             self._give_up = max(sb_size, SB_GIVE_UP_DEFAULT)
             self._sb_while_asked = False
             self._text_input = False
+            self._after_cr = False
             self._received = False
             self._ayt_done = False
             self._status_done = False
@@ -272,16 +272,14 @@ class Telnet:
         self._sb_while_asked = bool(on)
 
     def set_text_input(self, on):
-        """While the peer's BINARY is off, read CR LF as LF and CR NUL as CR, so a line ends
-        in one byte (otelnet_set_text_input()). A CR is held until the byte after it comes;
-        a CR followed by anything else is read as CR and that byte. Off by default: CR LF is
-        read as CR LF. Turning it off while a CR is held makes that CR the data byte waiting
-        for read() or read_into()."""
+        """Read the peer's data as text in lines (on) or as bytes (off, the default)
+        (otelnet_set_text_input()). On: each end of line is read as one LF, at once, whatever
+        the peer sends for it (CR LF, CR NUL, a CR or a LF alone), with BINARY on or off: a CR
+        is read as LF when it comes, the LF right after it is dropped, and NUL is dropped. Leave
+        it off for data that isn't text, and in a client that shows the server's output."""
         self._text_input = bool(on)
-        if not self._text_input and self._state == _ST_CR:
-            # While one is held, no data byte is waiting (the decoder stops at one)
-            self._state = _ST_DATA
-            self._data = op.NVT_CR
+        if not self._text_input:
+            self._after_cr = False
 
     # ── Reading ──────────────────────────────────────────────────────────────
 
@@ -685,16 +683,26 @@ class Telnet:
         return data
 
     def _decode_next(self):
-        """The next raw byte through the parser (there is one): the data byte it gives, or
-        -1. A CR held for text input that neither LF nor NUL follows comes out alone first,
-        and the byte is left to decode next (RFC 854 allows only those two after CR)."""
+        """The next raw byte (there is one) through the parser, and its data byte through
+        text input when it is on: the data byte, or -1."""
         b = self._rx[self._rx_pos]
-        if self._state == _ST_CR and b != op.NVT_LF and b != op.NVT_NUL:
-            self._state = _ST_DATA
-            out = op.NVT_CR
+        self._rx_pos += 1
+        out = self._process_byte(b)
+        if out >= 0 and self._text_input:
+            out = self._text_byte(out)
+        return out
+
+    def _text_byte(self, b):
+        """A data byte through text input (otelnet_text_byte()): a CR read as LF at once, the
+        LF right after it dropped (-1), a LF alone kept, NUL dropped."""
+        if b == op.NVT_NUL:
+            out = -1
+        elif self._after_cr and b == op.NVT_LF:
+            self._after_cr = False
+            out = -1
         else:
-            self._rx_pos += 1
-            out = self._process_byte(b)
+            self._after_cr = b == op.NVT_CR
+            out = op.NVT_LF if self._after_cr else b
         return out
 
     def _process_byte(self, b):
@@ -704,9 +712,6 @@ class Telnet:
         if st == _ST_DATA:
             if b == op.CMD_IAC:
                 self._state = _ST_IAC
-            elif b == op.NVT_CR and self._text_input and not self.bin_rx:
-                # Held: the byte after it says what it is (set_text_input())
-                self._state = _ST_CR
             elif b != op.NVT_NUL or self.bin_rx:
                 out = b
         elif st == _ST_IAC:
@@ -729,11 +734,6 @@ class Telnet:
             else:
                 self._warn(WARN_SB_CUT, self._sb[0] if self._sb_len > 0 else None)
                 out = self._command(b)
-        elif st == _ST_CR:
-            # LF or NUL (_decode_next() takes any other byte after a CR alone): CR LF is a
-            # new line, read as LF; CR NUL is a carriage return alone, read as CR
-            self._state = _ST_DATA
-            out = op.NVT_LF if b == op.NVT_LF else op.NVT_CR
         else:
             self._state = _ST_DATA
         return out

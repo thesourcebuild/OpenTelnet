@@ -68,7 +68,6 @@ static bool s_session;
 static bool s_over;
 static char s_line[INPUT_LINE_MAX + 1U];
 static size_t s_line_len;
-static bool s_after_cr;
 
 /* The event lines' rate limit. */
 static bool s_window_started;
@@ -137,8 +136,9 @@ static void keep_text(char *dst, size_t size, const uint8_t *text, size_t len) {
   dst[used] = '\0';
 }
 
+/** Send text to the client, each newline as CR LF; a failed send ends the session. */
 static void say(const char *text) {
-  if (!s_over && otelnet_write(&s_srv.t, (const uint8_t *)text, strlen(text)) < 0) {
+  if (!s_over && otelnet_write_text(&s_srv.t, (const uint8_t *)text, strlen(text)) < 0) {
     s_over = true;
   }
 }
@@ -227,7 +227,7 @@ static void on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx) {
     log_event_line("command %s", otelnet_command_name(ev->command));
     if (ev->command == OTELNET_CMD_IP || ev->command == OTELNET_CMD_ABORT) {
       s_line_len = 0U;
-      say("^C\r\n> ");
+      say("^C\n> ");
     }
     break;
   case OTELNET_EV_WARNING:
@@ -253,7 +253,6 @@ static bool session_start(void) {
   s_ttypes = 0U;
   s_env_count = 0U;
   s_line_len = 0U;
-  s_after_cr = false;
   s_over = false;
   memset(&s_linemode, 0, sizeof(s_linemode));
   s_linemode.mode = (uint8_t)(OTELNET_LM_MODE_EDIT | OTELNET_LM_MODE_TRAPSIG);
@@ -265,6 +264,7 @@ static bool session_start(void) {
   otelnet_arduino_attach(&s_conn, t, &io);
   ok = (otelnet_server_init(&s_srv, &io, &mem) == OTELNET_OK);
   otelnet_server_map_ec_el(&s_srv, 0x08U, 0x15U);
+  otelnet_set_text_input(t, true); /* the client's typing as text: each Enter one LF */
   ok = ok && (otelnet_use(t, &otelnet_opt_binary, NULL, both) == OTELNET_OK) &&
        (otelnet_use(t, &otelnet_opt_ttype, NULL, OTELNET_POLICY_REMOTE) == OTELNET_OK) &&
        (otelnet_use(t, &otelnet_opt_tspeed, NULL, OTELNET_POLICY_REMOTE) == OTELNET_OK) &&
@@ -283,8 +283,8 @@ static bool session_start(void) {
        (otelnet_request_remote(t, OTELNET_OPT_LINEMODE, true) == OTELNET_OK) &&
        (otelnet_request_remote(t, OTELNET_OPT_LFLOW, true) == OTELNET_OK) &&
        (otelnet_request_local(t, OTELNET_OPT_CHARSET, true) == OTELNET_OK);
-  say("OpenTelnet example server.\r\nType a line: 'info' shows what your terminal told the "
-      "server, 'quit' ends.\r\n> ");
+  say("OpenTelnet example server.\nType a line: 'info' shows what your terminal told the "
+      "server, 'quit' ends.\n> ");
 
   return ok && !s_over && (otelnet_flush(t) == OTELNET_OK);
 }
@@ -295,21 +295,21 @@ static void session_line(void) {
 
   s_line[s_line_len] = '\0';
   if (strcmp(s_line, "quit") == 0) {
-    say("Bye.\r\n");
+    say("Bye.\n");
     s_over = true;
   } else if (strcmp(s_line, "info") == 0) {
-    snprintf(text, sizeof(text), "Window: %ux%u\r\nTerminal type: %s (%u sent)\r\n",
+    snprintf(text, sizeof(text), "Window: %ux%u\nTerminal type: %s (%u sent)\n",
              (unsigned)s_width, (unsigned)s_height, (s_ttypes > 0U) ? s_ttype : "unknown",
              (unsigned)s_ttypes);
     say(text);
-    snprintf(text, sizeof(text), "Line mode: %s\r\nEnvironment: %u variables\r\n> ",
+    snprintf(text, sizeof(text), "Line mode: %s\nEnvironment: %u variables\n> ",
              otelnet_remote_enabled(&s_srv.t, OTELNET_OPT_LINEMODE) ? "on" : "off",
              (unsigned)s_env_count);
     say(text);
   } else if (s_line_len > 0U) {
     say("You typed: ");
     say(s_line);
-    say("\r\n> ");
+    say("\n> ");
   } else {
     say("> ");
   }
@@ -319,14 +319,11 @@ static void session_line(void) {
 /** One byte the client typed. */
 static void session_key(uint8_t b) {
   bool echo = otelnet_local_enabled(&s_srv.t, OTELNET_OPT_ECHO);
-  bool after_cr = s_after_cr;
 
-  s_after_cr = (b == '\r');
-  if (after_cr && (b == '\n' || b == 0U)) {
-    /* The rest of CR LF. */
-  } else if (b == '\r' || b == '\n') {
+  if (b == '\n') {
+    /* An end of line (text input reads each as one LF) */
     if (echo) {
-      say("\r\n");
+      say("\n");
     }
     session_line();
   } else if (b == 0x08U || b == 0x7FU) {

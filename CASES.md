@@ -80,9 +80,9 @@ and the Python twin run the same cases under the same names:
 | `binary_output_is_not_mapped` | RFC 856 |
 | `text_output_ends_lines_with_cr_lf` | RFC 854 page 11: write_text()'s LF as CR LF, CR NUL kept |
 | `text_output_in_binary` | RFC 856: write_text()'s LF as CR LF with our BINARY on too |
-| `text_input_reads_cr_lf_as_lf` | RFC 854 page 11: set_text_input(), CR LF as LF, CR NUL as CR |
-| `text_input_holds_a_cr_for_the_byte_after_it` | RFC 854 page 11: a CR held across receives, before a command, and given up when turned off |
-| `text_input_leaves_binary_alone` | RFC 856: the peer's BINARY on, every byte as it is |
+| `text_input_reads_each_end_of_line_as_lf` | RFC 854 page 11: set_text_input(), CR LF, CR NUL, a CR and a LF alone each one LF |
+| `text_input_gives_an_end_of_line_at_once` | RFC 854 page 11: a CR read as LF when it comes, its LF dropped in a later receive and after a command, NUL dropped; turned off, bytes again |
+| `text_input_with_binary` | RFC 856: with the peer's BINARY on, the same ends of line, NUL dropped, 8-bit text kept |
 | `send_command_refusals` | RFC 854, RFC 858 |
 | `protocol_replies_are_flushed` | OpenTelnet: every automatic reply is flushed |
 | `sb_while_asked_off_ignores_an_asked_side` | RFC 1143 section 7: by default a block needs the side on |
@@ -158,7 +158,7 @@ and the Python twin run the same cases under the same names:
 | `end_inside_the_handler` | B3: otelnet_end() inside the handler: no further event |
 | `handler_changes_take_effect_next` | B3: otelnet_use() and set_handler() inside the handler |
 | `read_into_stops_before_control` | RFC 860; B3: read_into's two steps |
-| `read_into_gives_a_held_cr_first` | RFC 860: with set_text_input(), a CR held comes out before the command after it |
+| `read_into_text_input` | RFC 860: with set_text_input(), read_into gives the end of line before the command after it, and drops its LF after the command |
 | `use_refusals` | B3: full table, min_sb, duplicate, ONE_SHOT misuse, a missing state; the server's and the client's minimums |
 | `init_starts_clean` | B3: otelnet_init() clears everything |
 | `names` | B2: the lookups, IANA registry 2022-03-16, RFC 1184, RFC 2941, RFC 2946 |

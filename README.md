@@ -21,8 +21,10 @@ C99 with static memory, and a Python twin for CPython and MicroPython.
   side's negotiation state doesn't change.
 - **Text in and out.** `otelnet_write_text()` (Python `write_text()`) sends a C string's
   newline as CR LF, the Telnet end of line. `otelnet_set_text_input(t, true)` (Python
-  `set_text_input(True)`) reads CR LF as LF and CR NUL as CR, so a line ends in one byte.
-  Both leave `otelnet_write()` and the default reading byte for byte.
+  `set_text_input(True)`) reads each end of line the peer sends (CR LF, CR NUL, a CR or a LF
+  alone) as one LF, at once, with BINARY on or off, so a line editor needs no state of its
+  own. Data that isn't text (a COM-PORT bridge, a terminal client's screen) stays byte for
+  byte: `otelnet_write()`, and text input off, the default.
 - **Not here:** TCP Urgent and the Synch (DM is a no-op), and GA, which OpenTelnet never
   sends.
 
