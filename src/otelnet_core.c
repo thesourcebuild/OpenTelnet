@@ -63,7 +63,7 @@ static bool otelnet_sb_take(otelnet_t *t, otelnet_slot_t *slot, bool local);
 static void otelnet_tx_put(otelnet_msg_t *m, const uint8_t *buf, size_t len);
 static void otelnet_tx_send(otelnet_msg_t *m);
 static void otelnet_write_run(otelnet_msg_t *m, const uint8_t *buf, size_t len);
-static void otelnet_put_data(otelnet_msg_t *m, const uint8_t *buf, size_t len, bool text);
+static void otelnet_put_data(otelnet_msg_t *m, const uint8_t *buf, size_t len);
 
 /*=======================================================================================
  * Public Functions
@@ -214,7 +214,7 @@ int32_t otelnet_write(otelnet_t *t, const uint8_t *buf, size_t len) {
     otelnet_msg_t m;
 
     otelnet_i_msg_begin(&m, t, false);
-    otelnet_put_data(&m, buf, len, false);
+    otelnet_put_data(&m, buf, len);
     otelnet_tx_send(&m);
     if (m.ok) {
       rc = (int32_t)len;
@@ -225,13 +225,27 @@ int32_t otelnet_write(otelnet_t *t, const uint8_t *buf, size_t len) {
 }
 
 int32_t otelnet_write_text(otelnet_t *t, const uint8_t *buf, size_t len) {
+  static const uint8_t cr_lf[2] = {OTELNET_NVT_CR, OTELNET_NVT_LF};
   int32_t rc = OTELNET_ERR;
 
   if (t != NULL && (buf != NULL || len == 0U) && !t->ended) {
     otelnet_msg_t m;
+    size_t start = 0U;
 
     otelnet_i_msg_begin(&m, t, false);
-    otelnet_put_data(&m, buf, len, true);
+    /* The text in pieces, each up to a LF that no CR comes before: the piece as data, then
+     * CR LF for that LF. A piece never ends in a CR that a LF follows (that LF isn't one of
+     * these), so its CRs go out as they would in the whole text. */
+    for (size_t i = 0U; i < len && m.ok; i++) {
+      if (buf[i] == OTELNET_NVT_LF && (i == 0U || buf[i - 1U] != OTELNET_NVT_CR)) {
+        otelnet_put_data(&m, &buf[start], i - start);
+        otelnet_tx_put(&m, cr_lf, 2U);
+        start = i + 1U;
+      }
+    }
+    if (m.ok && start < len) {
+      otelnet_put_data(&m, &buf[start], len - start);
+    }
     otelnet_tx_send(&m);
     if (m.ok) {
       rc = (int32_t)len;
@@ -684,15 +698,12 @@ static void otelnet_write_run(otelnet_msg_t *m, const uint8_t *buf, size_t len) 
 
 /**
  * @brief Data into a message: 0xFF doubled, and while our BINARY is off a CR that no LF
- *        follows within @p buf as CR NUL (RFC 854). otelnet_write() and the AYT answer.
- *
- * @param text  Also a LF that no CR comes before within @p buf as CR LF, BINARY or not
- *              (otelnet_write_text()).
+ *        follows within @p buf as CR NUL (RFC 854). otelnet_write(), otelnet_write_text()
+ *        and the AYT answer.
  */
-static void otelnet_put_data(otelnet_msg_t *m, const uint8_t *buf, size_t len, bool text) {
+static void otelnet_put_data(otelnet_msg_t *m, const uint8_t *buf, size_t len) {
   static const uint8_t iac_escaped[2] = {OTELNET_CMD_IAC, OTELNET_CMD_IAC};
   static const uint8_t cr_nul[2] = {OTELNET_NVT_CR, OTELNET_NVT_NUL};
-  static const uint8_t cr_lf[2] = {OTELNET_NVT_CR, OTELNET_NVT_LF};
   size_t start = 0U;
 
   for (size_t i = 0U; i < len && m->ok; i++) {
@@ -703,8 +714,6 @@ static void otelnet_put_data(otelnet_msg_t *m, const uint8_t *buf, size_t len, b
     } else if (!m->t->bin_tx && buf[i] == OTELNET_NVT_CR &&
                (i + 1U >= len || buf[i + 1U] != OTELNET_NVT_LF)) {
       escaped = cr_nul;
-    } else if (text && buf[i] == OTELNET_NVT_LF && (i == 0U || buf[i - 1U] != OTELNET_NVT_CR)) {
-      escaped = cr_lf;
     } else {
       /* Sent as it is, with the bytes around it. */
     }
@@ -946,7 +955,7 @@ static bool otelnet_command(otelnet_t *t, uint8_t byte, uint8_t *out) {
 
       t->ayt_done = true;
       otelnet_i_msg_begin(&m, t, true);
-      otelnet_put_data(&m, t->ayt, t->ayt_len, false);
+      otelnet_put_data(&m, t->ayt, t->ayt_len);
       (void)otelnet_i_msg_end(&m);
     } else {
       /* One answer per decoding call: one is all the evidence RFC 854 asks for. */

@@ -362,7 +362,7 @@ class Telnet:
         bytes or more with nothing to escape is sent straight from data in one send, so a
         long write stays one send instead of many buffer-sized ones."""
         rc = ERR
-        if not self.ended and self._tx_send(self._put_data(data, False)):
+        if not self.ended and self._tx_send(self._put_data(data)):
             rc = len(data)
         return rc
 
@@ -371,8 +371,24 @@ class Telnet:
         Telnet end of line, BINARY or not (a terminal needs both to start a new line). A CR
         LF already in data stays as it is. Never flushes. len(data), or ERR."""
         rc = ERR
-        if not self.ended and self._tx_send(self._put_data(data, True)):
-            rc = len(data)
+        if not self.ended:
+            # The text in pieces, each up to a LF no CR comes before: the piece as data, then
+            # CR LF for that LF. A piece never ends in a CR a LF follows (that LF isn't one of
+            # these), so its CRs go out as they would in the whole text.
+            view = memoryview(data)
+            n = len(data)
+            start = 0
+            ok = True
+            i = 0
+            while i < n and ok:
+                if data[i] == op.NVT_LF and (i == 0 or data[i - 1] != op.NVT_CR):
+                    ok = self._put_data(view[start:i]) and self._tx_put(_CR_LF)
+                    start = i + 1
+                i += 1
+            if ok and start < n:
+                ok = self._put_data(view[start:n])
+            if self._tx_send(ok):
+                rc = n
         return rc
 
     def flush(self):
@@ -511,11 +527,10 @@ class Telnet:
             self.end()
         return rc
 
-    def _put_data(self, data, text):
+    def _put_data(self, data):
         """Data into the output: 0xFF doubled, and while our BINARY is off a CR no LF follows
-        within data as CR NUL (RFC 854); with text, also a LF no CR comes before within data
-        as CR LF, BINARY or not (write_text()). write() and the AYT answer. False once a
-        send failed."""
+        within data as CR NUL (RFC 854). write(), write_text() and the AYT answer. False once
+        a send failed."""
         view = memoryview(data)
         n = len(data)
         start = 0
@@ -528,8 +543,6 @@ class Telnet:
                 escaped = _IAC_IAC
             elif not self.bin_tx and b == op.NVT_CR and (i + 1 >= n or data[i + 1] != op.NVT_LF):
                 escaped = _CR_NUL
-            elif text and b == op.NVT_LF and (i == 0 or data[i - 1] != op.NVT_CR):
-                escaped = _CR_LF
             if escaped is not None:
                 ok = self._write_run(view[start:i]) and self._tx_put(escaped)
                 start = i + 1
@@ -747,7 +760,7 @@ class Telnet:
             elif not self._ayt_done:
                 # The answer is data: escaped like write()'s, then flushed
                 self._ayt_done = True
-                self._end_message(not self.ended and self._put_data(self._ayt, False), True)
+                self._end_message(not self.ended and self._put_data(self._ayt), True)
         elif b in (op.CMD_EC, op.CMD_EL):
             if self._ec_el_mapped:
                 out = self._ec_byte if b == op.CMD_EC else self._el_byte
