@@ -355,8 +355,12 @@ void setup() {
 }
 
 void loop() {
+  int32_t ev = OTELNET_ARDUINO_NONE;
+
   log_poll();
-  int32_t ev = otelnet_arduino_server_poll(&s_server, WiFi.status() == WL_CONNECTED, &s_conn);
+  if (WiFi.status() == WL_CONNECTED) {
+    ev = otelnet_arduino_server_poll(&s_server, &s_conn);
+  }
 
   if (ev == OTELNET_ARDUINO_LISTENING) {
     Serial.print("OpenTelnet example server on ");

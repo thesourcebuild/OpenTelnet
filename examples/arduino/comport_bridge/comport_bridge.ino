@@ -258,7 +258,11 @@ void setup() {
 }
 
 void loop() {
-  int32_t ev = otelnet_arduino_server_poll(&s_server, WiFi.status() == WL_CONNECTED, &s_conn);
+  int32_t ev = OTELNET_ARDUINO_NONE;
+
+  if (WiFi.status() == WL_CONNECTED) {
+    ev = otelnet_arduino_server_poll(&s_server, &s_conn);
+  }
 
   if (ev == OTELNET_ARDUINO_LISTENING) {
     Serial.print("OpenTelnet COM-PORT bridge on ");
