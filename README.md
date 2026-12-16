@@ -1,7 +1,7 @@
 # OpenTelnet
 
-The Telnet protocol (RFC 854, RFC 1143) and its options, for servers and clients: plain
-C99 with static memory, and a Python twin for CPython and MicroPython.
+Telnet protocol library for servers and clients: RFC 854 with RFC 1143 negotiation and the standard options (NAWS, TTYPE, NEW-ENVIRON, LINEMODE, COM-PORT and more). Plain C99 with static memory, no 
+heap and no recursion, plus a Python/MicroPython twin. Ports for windows / linux sockets, ESP-IDF, Pico W and Arduino.
 
 - **No I/O inside.** A port gives each connection its `recv`, `send` and `flush`; ports for
   sockets, ESP-IDF, the Pico W, Arduino, CPython and MicroPython come with it.
