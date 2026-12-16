@@ -53,9 +53,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest OpenTelnet supports (python/pyproject.toml), and the newest
-        python: ["3.9", "3.x"]
-    runs-on: ubuntu-latest
+        include:
+          # The oldest OpenTelnet supports (python/pyproject.toml): RHEL 9's system Python.
+          # The newest Ubuntu runners have no 3.9 (actions/python-versions), 24.04 has.
+          - { python: "3.9", os: ubuntu-24.04 }
+          # The newest
+          - { python: "3.x", os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
