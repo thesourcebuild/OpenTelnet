@@ -111,6 +111,29 @@
       "displayName": "Desktop",
       "description": "The libraries, the tests and the desktop examples, with the host's compiler",
       "binaryDir": "build/desktop"
+    },
+    {
+      "name": "sanitize",
+      "displayName": "Sanitizers",
+      "description": "As desktop, with AddressSanitizer and UndefinedBehaviorSanitizer in every target (GCC or Clang: Linux, macOS, WSL); ctest runs the tests and the fuzz target's replay under them",
+      "binaryDir": "build/sanitize",
+      "cacheVariables": {
+        "OTELNET_SANITIZE": "ON",
+        "CMAKE_BUILD_TYPE": "Debug"
+      },
+      "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "Fuzzing",
+      "description": "As sanitize, with Clang, and the decoder's libFuzzer target otelnet_fuzz_decoder (Linux, WSL)",
+      "binaryDir": "build/fuzz",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "OTELNET_FUZZ": "ON",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
     }
   ],
   "buildPresets": [
@@ -121,13 +144,25 @@
     { "name": "pico-w-background", "configurePreset": "pico-w-background" },
     { "name": "pico2-w", "configurePreset": "pico2-w" },
     { "name": "pico2-w-background", "configurePreset": "pico2-w-background" },
-    { "name": "desktop", "configurePreset": "desktop", "configuration": "Debug" }
+    { "name": "desktop", "configurePreset": "desktop", "configuration": "Debug" },
+    { "name": "sanitize", "configurePreset": "sanitize" },
+    { "name": "fuzz", "configurePreset": "fuzz" }
   ],
   "testPresets": [
     {
       "name": "desktop",
       "configurePreset": "desktop",
       "configuration": "Debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz",
       "output": { "outputOnFailure": true }
     }
   ]

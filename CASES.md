@@ -14,6 +14,14 @@ and the Python twin run the same cases under the same names:
   (Pico W, ESP-IDF, Arduino) are build-checked through the examples and checked on the
   boards.
 - **Tool cases** (`tests/test_otelnet_trace.c`): `otelnet_proxy`'s decoder, C alone.
+- **The fuzz target** (`tests/fuzz/fuzz_decoder.c`, C alone): any stream through a
+  connection with every option, each role and reading mode, an acting handler and failing
+  sends; it aborts on a broken bound (the buffers, the parser's state, the output gathered
+  between calls), on a decoder that stops making progress, and on a call the handler or an
+  ended connection should have refused. `test_otelnet_fuzz` replays the vectors' streams
+  (`tests/fuzz/gen_seeds.py`) and 3000 fixed random inputs through it on every build; the
+  `fuzz` preset fuzzes it with libFuzzer, and the `sanitize` and `fuzz` presets run all of
+  this under AddressSanitizer and UndefinedBehaviorSanitizer.
 - **Repository checks** (`tests/test_tables.py`, `tests/test_repository.py`): the C and
   Python tables agree entry by entry, the stubs match their modules, the versions agree,
   the C has no static mutable data, the build files list every source and public header,

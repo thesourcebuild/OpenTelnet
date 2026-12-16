@@ -88,7 +88,36 @@ option(OTELNET_BUILD_TOOLS "Build OpenTelnet's tools (otelnet_proxy)" ${OTELNET_
 option(OTELNET_INSTALL "Install OpenTelnet: libraries, headers, CMake package, pkg-config, tools"
        ${OTELNET_TOP_LEVEL})
 
+option(OTELNET_SANITIZE
+       "Build everything with AddressSanitizer and UndefinedBehaviorSanitizer (GCC, Clang)" OFF)
+option(OTELNET_FUZZ
+       "Also build the decoder's libFuzzer target, otelnet_fuzz_decoder (Clang; sanitizers on)"
+       OFF)
+
 include(GNUInstallDirs)
+
+# ---------------------------------------------------------------------------------------
+#  Sanitizers (CMakePresets.json: sanitize, fuzz): every target, the libraries included,
+#  with AddressSanitizer and UndefinedBehaviorSanitizer; a finding stops the program, so the
+#  test that met it fails. OTELNET_FUZZ adds libFuzzer's coverage to every target, and builds
+#  otelnet_fuzz_decoder, which alone links libFuzzer's main.
+# ---------------------------------------------------------------------------------------
+if(OTELNET_SANITIZE OR OTELNET_FUZZ)
+  if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    message(FATAL_ERROR "OTELNET_SANITIZE and OTELNET_FUZZ need GCC or Clang: the sanitize "
+                        "and fuzz presets, on Linux, macOS or WSL")
+  endif()
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all
+                      -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+if(OTELNET_FUZZ)
+  if(NOT CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    message(FATAL_ERROR "OTELNET_FUZZ needs Clang, for libFuzzer (Apple's Clang has none): "
+                        "the fuzz preset, on Linux or WSL")
+  endif()
+  add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
 
 # ---------------------------------------------------------------------------------------
 #  The version file is the one place to change the version: scripts/gen_version_header.py
@@ -192,6 +221,44 @@ if(OTELNET_BUILD_TESTS)
   # otelnet_proxy's decoder, whatever OTELNET_BUILD_TOOLS says
   target_sources(test_otelnet_trace PRIVATE tools/proxy/otelnet_trace.c)
   target_include_directories(test_otelnet_trace PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools/proxy)
+
+  # The decoder's fuzz target (tests/fuzz). Its seeds come from the vectors: a header for
+  # test_otelnet_fuzz, which replays them and random inputs through the target on every build
+  # and compiler, and a folder of files for libFuzzer.
+  set(OTELNET_FUZZ_SEEDS_H ${CMAKE_CURRENT_BINARY_DIR}/generated/otelnet_fuzz_seeds.h)
+  set(OTELNET_FUZZ_CORPUS ${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus)
+  add_custom_command(
+    OUTPUT ${OTELNET_FUZZ_SEEDS_H}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/generated
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/gen_seeds.py
+            ${OTELNET_FUZZ_SEEDS_H} ${OTELNET_FUZZ_CORPUS} ${OTELNET_VECTORS}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/gen_seeds.py ${OTELNET_VECTORS}
+    COMMENT "Generating the fuzz target's seeds")
+  add_custom_target(otelnet_fuzz_seeds DEPENDS ${OTELNET_FUZZ_SEEDS_H})
+
+  add_executable(test_otelnet_fuzz tests/fuzz/fuzz_decoder.c tests/fuzz/fuzz_replay.c
+                                   ${OTELNET_FUZZ_SEEDS_H})
+  target_link_libraries(test_otelnet_fuzz PRIVATE otelnet)
+  target_include_directories(test_otelnet_fuzz PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+  set_target_properties(test_otelnet_fuzz PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+  if(MSVC)
+    target_compile_options(test_otelnet_fuzz PRIVATE /W4 /WX)
+  else()
+    target_compile_options(test_otelnet_fuzz PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  endif()
+  add_test(NAME test_otelnet_fuzz COMMAND test_otelnet_fuzz)
+
+  if(OTELNET_FUZZ)
+    # libFuzzer: ./otelnet_fuzz_decoder -max_total_time=60 <new inputs> fuzz-corpus
+    add_executable(otelnet_fuzz_decoder tests/fuzz/fuzz_decoder.c)
+    target_link_libraries(otelnet_fuzz_decoder PRIVATE otelnet)
+    target_compile_options(otelnet_fuzz_decoder PRIVATE -fsanitize=fuzzer)
+    target_link_options(otelnet_fuzz_decoder PRIVATE -fsanitize=fuzzer)
+    set_target_properties(otelnet_fuzz_decoder PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    add_dependencies(otelnet_fuzz_decoder otelnet_fuzz_seeds)
+  endif()
+elseif(OTELNET_FUZZ)
+  message(FATAL_ERROR "OTELNET_FUZZ needs OTELNET_BUILD_TESTS: the seeds come from the vectors")
 endif()
 
 # ---------------------------------------------------------------------------------------

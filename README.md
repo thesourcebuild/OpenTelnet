@@ -99,6 +99,26 @@ micropython tests/test_port_mp.py       # the MicroPython port (unix port) over 
 The socket port's loopback test (`test_otelnet_socket`) runs with the C tests; the send
 deadline case takes 5 s.
 
+### Sanitizers and fuzzing
+
+On Linux, macOS or WSL, the `sanitize` preset builds everything with AddressSanitizer and
+UndefinedBehaviorSanitizer (GCC or Clang), and its tests stop at the first finding. The
+`fuzz` preset (Clang, Linux or WSL) adds the decoder's fuzz target, `otelnet_fuzz_decoder`
+(`tests/fuzz/fuzz_decoder.c`): any stream a peer sends, through a connection with every
+option, in each role and reading mode, with a handler that sends, negotiates and ends from
+inside events. Its seeds are the test vectors' streams.
+
+```sh
+cmake --preset sanitize && cmake --build --preset sanitize && ctest --preset sanitize
+
+cmake --preset fuzz && cmake --build --preset fuzz && ctest --preset fuzz
+build/fuzz/otelnet_fuzz_decoder -max_total_time=600 build/fuzz/new-inputs build/fuzz/fuzz-corpus
+```
+
+Every build runs the target without libFuzzer too: `test_otelnet_fuzz` replays the seeds and
+3000 fixed random inputs through it, and runs an input file given to it again
+(`test_otelnet_fuzz crash-<id>`, from libFuzzer or the CI's `fuzz-findings`).
+
 ## Install
 
 The desktop build installs the two libraries (`otelnet`, `otelnet_socket`), their headers
@@ -155,7 +175,8 @@ The project builds the ESP-IDF and Pico W examples too, each platform from its o
 | `micropython/` | The MicroPython port |
 | `examples/` | Servers, clients and COM-PORT bridges for every port ([examples/README.md](examples/README.md)) |
 | `tools/proxy/` | `otelnet_proxy`, a Telnet proxy that shows the traffic |
-| `tests/` | C and Python tests; `tests/vectors/` holds the cases both run |
+| `tests/` | C and Python tests; `tests/vectors/` holds the cases both run; `tests/fuzz/` the decoder's fuzz target |
+| `scripts/` | `gen_version_header.py`: the version file written into the C header, `library.properties` and the Python package |
 
 ## References
 

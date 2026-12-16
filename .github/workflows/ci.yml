@@ -2,9 +2,11 @@ name: CI
 
 # Every push and pull request, the library: the version files agree with the version file,
 # the C libraries build and their tests pass on Linux, macOS and Windows (with the desktop
-# examples and otelnet_proxy), and the Python twin's tests pass on the oldest and the newest
-# CPython. The board examples (ESP-IDF, Pico SDK, Arduino) and MicroPython are checked with
-# their own tools, not here. A release workflow can run it too (workflow_call).
+# examples and otelnet_proxy), the tests pass under AddressSanitizer and
+# UndefinedBehaviorSanitizer and the decoder is fuzzed for a minute, and the Python twin's
+# tests pass on the oldest and the newest CPython. The board examples (ESP-IDF, Pico SDK,
+# Arduino) and MicroPython are checked with their own tools, not here. A release workflow
+# can run it too (workflow_call).
 on:
   push:
     branches:
@@ -76,3 +78,46 @@ jobs:
 
       - name: Test
         run: python -m pytest tests
+
+  # ── The sanitizers, and the decoder's fuzz target (tests/fuzz) ──────────────────────────
+  fuzz:
+    name: Sanitizers and fuzzing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      # Clang, and compiler-rt, which holds libFuzzer
+      - name: Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev
+
+      - name: Configure
+        run: cmake --preset fuzz
+
+      - name: Build
+        run: cmake --build --preset fuzz
+
+      # Every test, and the fuzz target's replay of its seeds, under ASan and UBSan
+      - name: Test
+        run: ctest --preset fuzz
+
+      # A minute of coverage-guided fuzzing from the vectors' seeds
+      - name: Fuzz the decoder
+        run: |
+          mkdir -p build/fuzz/new-inputs build/fuzz/findings
+          ./build/fuzz/otelnet_fuzz_decoder -max_total_time=60 -timeout=10 \
+            -artifact_prefix=build/fuzz/findings/ build/fuzz/new-inputs build/fuzz/fuzz-corpus
+
+      # The input that failed: test_otelnet_fuzz <file> runs it again
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: build/fuzz/findings/
+          if-no-files-found: ignore
