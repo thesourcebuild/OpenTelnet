@@ -277,7 +277,7 @@ int32_t otelnet_pico_server_poll(otelnet_pico_server_t *s) {
     cyw43_arch_lwip_end();
     if (probe && s->conn->t != NULL) {
       /* A flushed IAC NOP: a client that dropped the connection answers with a reset, which
-       * ends its session. Outside the lock: the send takes it itself, and may sleep. */
+       * ends its session. Outside the lock: the send takes it itself, and may wait. */
       (void)otelnet_send_command(s->conn->t, OTELNET_CMD_NOP);
     }
   }
@@ -630,11 +630,11 @@ static int32_t pico_recv(void *ctx, uint8_t *buf, size_t max) {
 }
 
 /**
- * @brief Queue all of @p buf for sending, waiting while lwIP's send buffer is full, until
- *        @c OTELNET_PICO_SEND_DEADLINE_MS has passed since the call began. The lock is taken
- *        for each attempt and released while waiting: the acknowledgements that free room
- *        are processed in the background under it (with the poll architecture, by polling
- *        here).
+ * @brief Queue all of @p buf for sending, trying again while lwIP's send buffer is full,
+ *        until @c OTELNET_PICO_SEND_DEADLINE_MS has passed since the call began. The lock is
+ *        taken for each attempt and released between them: the acknowledgements that free
+ *        room are taken in the background as it is released (with the poll architecture, by
+ *        polling here). Bare metal: nothing else wants the processor, so nothing sleeps.
  * @return @p len, or @c OTELNET_ERR.
  */
 static int32_t pico_send(void *ctx, const uint8_t *buf, size_t len) {
@@ -672,12 +672,10 @@ static int32_t pico_send(void *ctx, const uint8_t *buf, size_t len) {
       sent += chunk;
     } else if (err == ERR_MEM &&
                (uint32_t)(pico_now_ms() - start) < OTELNET_PICO_SEND_DEADLINE_MS) {
-      /* Wait for the peer to acknowledge (lock released). */
+      /* Full: try again at once, once the peer's acknowledgements have made room. In the
+       * background, lwIP takes them as the lock is released; polled, it takes them here. */
 #if defined(PICO_CYW43_ARCH_POLL) && PICO_CYW43_ARCH_POLL
-      cyw43_arch_poll(); /* nothing runs lwIP in the background: the ACK is taken in here */
-      cyw43_arch_wait_for_work_until(make_timeout_time_ms(1U));
-#else
-      sleep_ms(1U);
+      cyw43_arch_poll();
 #endif
     } else {
       ok = false; /* the peer stopped reading, or another error */

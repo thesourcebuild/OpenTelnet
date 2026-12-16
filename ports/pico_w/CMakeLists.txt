@@ -25,5 +25,5 @@ target_include_directories(otelnet_pico_w INTERFACE
         ${CMAKE_CURRENT_LIST_DIR}
         )
 
-# get_absolute_time(), sleep_ms()
+# get_absolute_time()
 target_link_libraries(otelnet_pico_w INTERFACE pico_time)

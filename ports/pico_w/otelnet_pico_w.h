@@ -11,8 +11,8 @@
  *   main loop never blocks for long: while it does, no packet is taken and no timer runs. A
  *   send that waits for room polls itself.
  * - @c pico_cyw43_arch_lwip_threadsafe_background: they run in the background, from an
- *   interrupt, whatever the main loop does (@c OTELNET_PICO_POLL() does nothing). A send may
- *   sleep while it waits for room.
+ *   interrupt, whatever the main loop does (@c OTELNET_PICO_POLL() does nothing). A send
+ *   that waits for room tries again as the acknowledgements come in.
  *
  * Either way the port shares each connection's state with lwIP's callbacks under the lwIP
  * lock (@c cyw43_arch_lwip_begin() / @c _end(), which cost next to nothing when polling), and
