@@ -28,6 +28,9 @@ examples/pico/*/pico_sdk_import.cmake
 .vscode/
 __pycache__/
 .pytest_cache/
+QnA.docx
+# Office's lock files (~$<name>.docx and the like), there while a document is open
+~$*
 
 # The development venvs (made from requirements-dev.txt): one per OS, since a venv only
 # runs on the one that made it

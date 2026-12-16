@@ -27,6 +27,7 @@ set(OTELNET_SOURCE_FILES
 
 set(OTELNET_HEADER_FILES
   otelnet.h
+  otelnet_version.h
   otelnet_opcodes.h
   otelnet_core.h
   otelnet_opt_binary.h

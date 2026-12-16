@@ -91,6 +91,30 @@ option(OTELNET_INSTALL "Install OpenTelnet: libraries, headers, CMake package, p
 include(GNUInstallDirs)
 
 # ---------------------------------------------------------------------------------------
+#  The version file is the one place to change the version: scripts/gen_version_header.py
+#  writes it into src/otelnet_version.h, library.properties and the Python package. They are
+#  tracked, for the builds that run no Python (ESP-IDF, the Pico SDK, Arduino); OpenTelnet's
+#  own build rewrites them when the version file changes. A project that adds OpenTelnet
+#  leaves its files alone.
+# ---------------------------------------------------------------------------------------
+if(OTELNET_TOP_LEVEL)
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_custom_command(
+      OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/otelnet_version.h
+      BYPRODUCTS ${CMAKE_CURRENT_SOURCE_DIR}/library.properties
+                 ${CMAKE_CURRENT_SOURCE_DIR}/python/otelnet/__init__.py
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_version_header.py
+      MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/version
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_version_header.py
+      COMMENT "Writing the version into its places (scripts/gen_version_header.py)")
+    add_custom_target(otelnet_version DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/otelnet_version.h)
+  else()
+    message(STATUS "No Python: the version's places stay as they are (src/otelnet_version.h)")
+  endif()
+endif()
+
+# ---------------------------------------------------------------------------------------
 #  otelnet: the protocol (no I/O). Always static: there is no DLL export macro, so it is
 #  only ever linked into the program.
 # ---------------------------------------------------------------------------------------
@@ -99,6 +123,9 @@ list(TRANSFORM OTELNET_SOURCE_FILES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/src/
      OUTPUT_VARIABLE OTELNET_SOURCES)
 
 add_library(otelnet STATIC ${OTELNET_SOURCES})
+if(TARGET otelnet_version)
+  add_dependencies(otelnet otelnet_version)
+endif()
 target_include_directories(otelnet PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
                                           $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/otelnet>)
 set_target_properties(otelnet PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

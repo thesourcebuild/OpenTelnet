@@ -11,6 +11,7 @@
 #ifndef OTELNET_H
 #define OTELNET_H
 
+#include "otelnet_version.h"
 #include "otelnet_opcodes.h"
 #include "otelnet_core.h"
 #include "otelnet_opt_binary.h"

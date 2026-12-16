@@ -8,6 +8,8 @@ and no static mutable data in OpenTelnet's C (the library and its ports). CPytho
 import json
 import os
 import re
+import subprocess
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -29,11 +31,11 @@ def test_python_package_licence_is_the_repository_one():
 
 
 def test_versions_agree():
-    version = read("version").strip()
-    assert re.match(r"^\d+\.\d+\.\d+$", version)
-    assert re.search(r"(?m)^version=%s\s*$" % re.escape(version), read("library.properties"))
-    assert re.search(r'(?m)^version = "%s"\s*$' % re.escape(version),
-                     read("python", "pyproject.toml"))
+    # The version file is the one place to change it: scripts/gen_version_header.py writes
+    # it into the C header, library.properties and the Python package, and says when one of
+    # them is stale
+    script = os.path.join(ROOT, "scripts", "gen_version_header.py")
+    assert subprocess.run([sys.executable, script, "--check"]).returncode == 0
 
 
 def test_cases_md_lists_every_case():

@@ -8,3 +8,6 @@ some option modules still imports ``otelnet``::
     from otelnet import core, server
     from otelnet import opt_naws
 """
+
+# The package's version: generated from the version file by scripts/gen_version_header.py.
+__version__ = "0.1.10"

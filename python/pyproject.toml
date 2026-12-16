@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "otelnet"
-version = "0.1.2"
+dynamic = ["version"]
 description = "OpenTelnet: the Telnet protocol (RFC 854, RFC 1143) and its options, for CPython and MicroPython"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -24,6 +24,11 @@ Homepage = "https://github.com/thesourcebuild/OpenTelnet"
 
 [tool.setuptools]
 packages = ["otelnet"]
+
+# From the package's __version__, which scripts/gen_version_header.py writes from the version
+# file (read as text: building imports nothing)
+[tool.setuptools.dynamic]
+version = { attr = "otelnet.__version__" }
 
 [tool.setuptools.package-data]
 otelnet = ["py.typed", "*.pyi"]
