@@ -65,6 +65,9 @@ EV_TIMING_MARK = 13
 EV_STATUS = 14
 EV_SB = 15
 EV_WARNING = 16
+EV_MSSP = 17
+EV_GMCP = 18
+EV_ZMP = 19
 
 # Warning codes (the same numbers as otelnet_warning_t)
 WARN_NONE = 0
@@ -161,6 +164,14 @@ class Event:
         self.status_count = 0
         self.sb_option = 0
         self.sb_data = b""
+        self.mssp_name = b""
+        self.mssp_value = b""
+        self.mssp_index = 0
+        self.mssp_count = 0
+        self.gmcp_package = b""
+        self.gmcp_data = b""
+        self.zmp_data = b""
+        self.zmp_argc = 0
         self.warning_code = 0
         self.warning_option = 0
         self.warning_has_option = False

@@ -25,6 +25,11 @@ heap and no recursion, plus a Python/MicroPython twin. Ports for windows / linux
   alone) as one LF, at once, with BINARY on or off, so a line editor needs no state of its
   own. Data that isn't text (a COM-PORT bridge, a terminal client's screen) stays byte for
   byte: `otelnet_write()`, and text input off, the default.
+- **The MUD protocols.** MSSP (a server's status, for the crawlers of MUD listings), GMCP
+  (`Package.Message <JSON>` both ways) and ZMP (commands with arguments both ways):
+  `otelnet_opt_mssp`, `otelnet_opt_gmcp`, `otelnet_opt_zmp` (Python `opt_mssp`, `opt_gmcp`,
+  `opt_zmp`). OpenTelnet frames and checks their messages; what they mean (GMCP's JSON,
+  ZMP's zmp package) is the application's.
 - **Not here:** TCP Urgent and the Synch (DM is a no-op), and GA, which OpenTelnet never
   sends.
 

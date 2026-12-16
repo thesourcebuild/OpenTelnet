@@ -83,6 +83,11 @@ OPT_PRAGMA_LOGON: int
 OPT_SSPI_LOGON: int
 OPT_PRAGMA_HEARTBEAT: int
 OPT_EXOPL: int
+OPT_MSSP: int
+OPT_ZMP: int
+OPT_GMCP: int
+MSSP_VAR: int
+MSSP_VAL: int
 SB_IS: int
 SB_SEND: int
 SB_INFO: int

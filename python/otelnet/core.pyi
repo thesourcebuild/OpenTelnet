@@ -31,6 +31,9 @@ EV_TIMING_MARK: int
 EV_STATUS: int
 EV_SB: int
 EV_WARNING: int
+EV_MSSP: int
+EV_GMCP: int
+EV_ZMP: int
 
 WARN_NONE: int
 WARN_NEGOTIATION: int
@@ -92,6 +95,14 @@ class Event:
     status_count: int
     sb_option: int
     sb_data: bytes
+    mssp_name: bytes
+    mssp_value: bytes
+    mssp_index: int
+    mssp_count: int
+    gmcp_package: bytes
+    gmcp_data: bytes
+    zmp_data: bytes
+    zmp_argc: int
     warning_code: int
     warning_option: int
     warning_has_option: bool

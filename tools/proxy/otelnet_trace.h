@@ -94,8 +94,8 @@ void otelnet_trace_feed(otelnet_trace_t *tr, const uint8_t *buf, size_t len);
 void otelnet_trace_end(otelnet_trace_t *tr);
 
 /**
- * @brief An option's short name, as RFCs and @c arpa/telnet.h spell it ("NAWS", "TTYPE"), or
- *        NULL for an option without one.
+ * @brief An option's short name, as RFCs and @c arpa/telnet.h spell it ("NAWS", "TTYPE"), the
+ *        MUD protocols' too ("MSSP", "ZMP", "GMCP"), or NULL for an option without one.
  */
 const char *otelnet_trace_option_name(uint8_t opt);
 

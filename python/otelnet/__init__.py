@@ -10,4 +10,4 @@ some option modules still imports ``otelnet``::
 """
 
 # The package's version: generated from the version file by scripts/gen_version_header.py.
-__version__ = "0.1.10"
+__version__ = "0.2.0"

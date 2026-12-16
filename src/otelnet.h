@@ -29,6 +29,9 @@
 #include "otelnet_opt_charset.h"
 #include "otelnet_opt_linemode.h"
 #include "otelnet_opt_comport.h"
+#include "otelnet_opt_mssp.h"
+#include "otelnet_opt_gmcp.h"
+#include "otelnet_opt_zmp.h"
 #include "otelnet_server.h"
 #include "otelnet_client.h"
 

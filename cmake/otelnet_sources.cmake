@@ -21,6 +21,9 @@ set(OTELNET_SOURCE_FILES
   otelnet_opt_charset.c
   otelnet_opt_linemode.c
   otelnet_opt_comport.c
+  otelnet_opt_mssp.c
+  otelnet_opt_gmcp.c
+  otelnet_opt_zmp.c
   otelnet_server.c
   otelnet_client.c
 )
@@ -45,6 +48,9 @@ set(OTELNET_HEADER_FILES
   otelnet_opt_charset.h
   otelnet_opt_linemode.h
   otelnet_opt_comport.h
+  otelnet_opt_mssp.h
+  otelnet_opt_gmcp.h
+  otelnet_opt_zmp.h
   otelnet_server.h
   otelnet_client.h
 )

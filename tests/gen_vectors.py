@@ -21,7 +21,7 @@ POLICIES = {"local": 1, "remote": 2, "both": 3, "one_shot": 4}
 OPTIONS = {
     "binary": 0, "echo": 1, "sga": 3, "status": 5, "tm": 6, "ttype": 24, "eor": 25,
     "naws": 31, "tspeed": 32, "lflow": 33, "linemode": 34, "xdisploc": 35, "environ": 36,
-    "new_environ": 39, "charset": 42, "comport": 44,
+    "new_environ": 39, "charset": 42, "comport": 44, "mssp": 70, "zmp": 93, "gmcp": 201,
 }
 SETUPS = ("server", "server_quiet", "bare", "client")
 ENV_KINDS = {"VAR": 0, "USERVAR": 3}
@@ -71,6 +71,13 @@ def c_names(name, names):
         name, ", ".join(c_bytes(n) for n in names) or "NULL")
 
 
+def c_mssp(name, entries):
+    """otelnet_mssp_var_t entries from [name, value]."""
+    rows = ["{%s, %s}" % (c_bytes(n), c_bytes(v)) for n, v in entries]
+    return "static const otelnet_mssp_var_t %s[] = {%s};" % (name, ", ".join(rows) or
+                                                              "{NULL, NULL}")
+
+
 def c_slc(name, entries):
     table = [[0, 0] for _ in range(30)]
     for f, flags, value in entries:
@@ -101,6 +108,9 @@ typedef struct {
   size_t out_len;
   const char *events;
   int32_t flushes;       /* flushes so far, or -1: not checked */
+  const char *text;      /* the call's text (gmcp_send's package), or NULL */
+  const char *const *strings; /* the call's strings (zmp_send) */
+  size_t string_count;
 } v_step_t;
 
 typedef struct {
@@ -140,6 +150,8 @@ typedef struct {
   const otelnet_slc_t *lm_slc;
   const v_step_t *steps;
   size_t step_count;
+  const otelnet_mssp_var_t *mssp; /* the MSSP table */
+  size_t mssp_count;
 } v_case_t;
 """
 
@@ -159,9 +171,10 @@ def generate(paths):
             for key in ("in", "bytes", "data", "out"):
                 lines.append(c_array("%s_%s" % (p, key), hex_bytes(step.get(key, ""))))
             lines.append(c_env("%s_vars" % p, step.get("vars", [])))
+            lines.append(c_names("%s_strings" % p, step.get("strings", [])))
             args = (step.get("args", []) + [0, 0, 0, 0])[:4]
             steps.append("  {%s, {%d, %d, %d, %d}, %d, %s_in, %d, %d, %s_bytes, %d, %s_vars, %d, "
-                         "%s_data, %d, %s_out, %d, %s, %d}" % (
+                         "%s_data, %d, %s_out, %d, %s, %d, %s, %s_strings, %d}" % (
                              c_string(step["call"]) if "call" in step else "NULL",
                              args[0], args[1], args[2], args[3], step.get("rc", 0),
                              p, len(hex_bytes(step.get("in", ""))), step.get("repeat", 1),
@@ -169,7 +182,9 @@ def generate(paths):
                              p, len(step.get("vars", [])),
                              p, len(hex_bytes(step.get("data", ""))),
                              p, len(hex_bytes(step.get("out", ""))),
-                             c_string(step.get("events", "")), step.get("flushes", -1)))
+                             c_string(step.get("events", "")), step.get("flushes", -1),
+                             c_bytes(step["text"]) if "text" in step else "NULL",
+                             p, len(step.get("strings", []))))
         lines.append("static const v_step_t v%d_steps[] = {\n%s\n};" % (ci, ",\n".join(steps)))
         uses = []
         for use in case.get("use", []):
@@ -184,10 +199,11 @@ def generate(paths):
         linemode = case.get("linemode", {})
         if "slc" in linemode:
             lines.append(c_slc("v%d_slc" % ci, linemode["slc"]))
+        lines.append(c_mssp("v%d_mssp" % ci, case.get("mssp", [])))
         tspeed = case.get("tspeed", [0, 0])
         cases[ci]["_c"] = ("  {%s, %s, %s, %d, %d, %s, %d, %s, %s, %s, v%d_ayt, %d, %s, %dU, %dU, v%d_uses, %d, "
                            "v%d_ttype, %d, {%dU, %dU}, %s, v%d_env, %d, v%d_charset, %d, %s, %dU, "
-                           "%dU, %s, v%d_steps, %d}") % (
+                           "%dU, %s, v%d_steps, %d, v%d_mssp, %d}") % (
             c_string(case["name"]), c_string(case.get("rfc", "")), c_string(case["setup"]),
             case.get("chunk", 0), case.get("sb_size", 0), "true" if case.get("flush") else "false",
             case.get("give_up", 0), "true" if case.get("sb_while_asked") else "false",
@@ -201,7 +217,7 @@ def generate(paths):
             ci, len(case.get("environ", [])), ci, len(case.get("charset", [])),
             "true" if "lflow" in case else "false", case.get("lflow", 0),
             linemode.get("mode", 0), ("v%d_slc" % ci) if "slc" in linemode else "NULL",
-            ci, len(steps))
+            ci, len(steps), ci, len(case.get("mssp", [])))
     lines.append("")
     lines.append("static const v_case_t v_cases[] = {\n%s\n};" % ",\n".join(c["_c"] for c in cases))
     lines.append("")

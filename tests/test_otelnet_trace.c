@@ -113,6 +113,7 @@ static void test_trace_commands_and_negotiations(void) {
                "server: WILL EXOPL\n");
   ASSERT(strcmp(otelnet_trace_option_name(OTELNET_OPT_NEW_ENVIRON), "NEW-ENVIRON") == 0);
   ASSERT(strcmp(otelnet_trace_option_name(OTELNET_OPT_COM_PORT), "COM-PORT") == 0);
+  ASSERT(strcmp(otelnet_trace_option_name(OTELNET_OPT_GMCP), "GMCP") == 0);
   ASSERT(otelnet_trace_option_name(100U) == NULL);
 }
 

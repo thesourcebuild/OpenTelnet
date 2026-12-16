@@ -41,7 +41,7 @@
 
 #define FUZZ_RX    64U  /**< Receive buffer: small, so input is taken in many receives. */
 #define FUZZ_SB    128U /**< Subnegotiation buffer (LINEMODE needs 92). */
-#define FUZZ_SLOTS 16U  /**< Option table: every option. */
+#define FUZZ_SLOTS 20U  /**< Option table: every option. */
 #define FUZZ_READ  48U  /**< otelnet_read_into()'s buffer. */
 
 /** @brief The parser's last state (otelnet_core.c's OTELNET_ST_SB_IAC). */
@@ -90,6 +90,7 @@ static otelnet_charset_t s_charset;
 static otelnet_lflow_t s_lflow;
 static otelnet_linemode_t s_linemode;
 static otelnet_comport_t s_comport;
+static otelnet_mssp_t s_mssp;
 
 /*=======================================================================================
  * The port
@@ -169,7 +170,9 @@ static void fuzz_act(otelnet_t *t, const otelnet_event_t *ev) {
   };
   uint8_t code = (ev->type == OTELNET_EV_OPTION) ? ev->option.code : (uint8_t)OTELNET_OPT_ECHO;
 
-  switch (s_action % 24U) {
+  static const char *const zmp[] = {"zmp.time", "2026-12-17 10:00:00", ""};
+
+  switch (s_action % 26U) {
   case 0U:
     (void)otelnet_write(t, text, sizeof(text));
     break;
@@ -242,6 +245,12 @@ static void fuzz_act(otelnet_t *t, const otelnet_event_t *ev) {
   case 22U:
     otelnet_set_handler(t, NULL, NULL); /* takes effect from the next event */
     break;
+  case 23U:
+    (void)otelnet_gmcp_send(t, "Char.Vitals", text, sizeof(text));
+    break;
+  case 24U:
+    (void)otelnet_zmp_send(t, zmp, 3U);
+    break;
   default:
     otelnet_end(t);
     break;
@@ -249,11 +258,40 @@ static void fuzz_act(otelnet_t *t, const otelnet_event_t *ev) {
   s_action++;
 }
 
+/** @brief The MUD options' events hold together: ZMP's strings are argc and inside its data,
+ *         a GMCP package isn't empty, an MSSP value's place is inside its table. */
+static void fuzz_check_event(const otelnet_event_t *ev) {
+  otelnet_bytes_t arg;
+
+  if (ev->type == OTELNET_EV_ZMP) {
+    for (size_t i = 0U; i < (size_t)ev->zmp.argc; i++) {
+      if (!otelnet_zmp_arg(ev, i, &arg) || arg.ptr < ev->zmp.data.ptr ||
+          arg.ptr + arg.len >= ev->zmp.data.ptr + ev->zmp.data.len) {
+        abort();
+      }
+    }
+    if (otelnet_zmp_arg(ev, ev->zmp.argc, &arg)) {
+      abort();
+    }
+  } else if (ev->type == OTELNET_EV_GMCP) {
+    if (ev->gmcp.package.len == 0U) {
+      abort();
+    }
+  } else if (ev->type == OTELNET_EV_MSSP) {
+    if (ev->mssp.index >= ev->mssp.count || ev->mssp.name.len == 0U) {
+      abort();
+    }
+  } else {
+    /* Checked through the connection's bounds. */
+  }
+}
+
 static void fuzz_handler(otelnet_t *t, const otelnet_event_t *ev, void *ctx) {
   (void)ctx;
   if (!t->in_handler) {
     abort(); /* the handler runs inside a decoding call */
   }
+  fuzz_check_event(ev);
   if (s_acting) {
     fuzz_act(t, ev);
   }
@@ -271,6 +309,7 @@ static void fuzz_options(otelnet_t *t) {
       {OTELNET_ENV_VAR, {(const uint8_t *)"USER", 4U}, {(const uint8_t *)"joe", 3U}, false},
       {OTELNET_ENV_USERVAR, {(const uint8_t *)"X\001", 2U}, {(const uint8_t *)"\377", 1U}, false},
   };
+  static const otelnet_mssp_var_t table[] = {{"NAME", "fuzz"}, {"PORT", "23"}, {"PORT", "4000"}};
   static const otelnet_slc_t slc[OTELNET_SLC_COUNT] = {
       {0U, 0U}, {0U, 0U}, {OTELNET_SLC_VALUE | OTELNET_SLC_FLUSHOUT, 3U}, {0U, 0U}, {0U, 0U},
       {0U, 0U}, {0U, 0U}, {OTELNET_SLC_CANTCHANGE, 4U}, {0U, 0U}, {OTELNET_SLC_VALUE, 127U},
@@ -280,10 +319,12 @@ static void fuzz_options(otelnet_t *t) {
       &otelnet_opt_tm,      &otelnet_opt_ttype,       &otelnet_opt_eor,     &otelnet_opt_naws,
       &otelnet_opt_tspeed,  &otelnet_opt_lflow,       &otelnet_opt_linemode, &otelnet_opt_xdisploc,
       &otelnet_opt_environ, &otelnet_opt_new_environ, &otelnet_opt_charset, &otelnet_opt_comport,
+      &otelnet_opt_mssp,    &otelnet_opt_gmcp,        &otelnet_opt_zmp,
   };
   void *const states[] = {NULL,       NULL,       NULL,      NULL,     NULL,        &s_ttype,
                           NULL,       &s_naws,    &s_tspeed, &s_lflow, &s_linemode, &s_xdisploc,
-                          &s_env_old, &s_env_new, &s_charset, &s_comport};
+                          &s_env_old, &s_env_new, &s_charset, &s_comport, &s_mssp,
+                          NULL,       NULL};
 
   (void)memset(&s_naws, 0, sizeof(s_naws));
   (void)memset(&s_ttype, 0, sizeof(s_ttype));
@@ -307,6 +348,8 @@ static void fuzz_options(otelnet_t *t) {
   s_linemode.mode = OTELNET_LM_MODE_EDIT;
   s_linemode.slc = slc;
   (void)memset(&s_comport, 0, sizeof(s_comport));
+  s_mssp.vars = table;
+  s_mssp.count = sizeof(table) / sizeof(table[0]);
   for (size_t i = 0U; i < sizeof(options) / sizeof(options[0]); i++) {
     uint8_t policy = (options[i] == &otelnet_opt_tm)
                          ? OTELNET_POLICY_ONE_SHOT

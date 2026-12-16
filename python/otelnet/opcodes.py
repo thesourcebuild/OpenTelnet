@@ -90,6 +90,12 @@ OPT_PRAGMA_LOGON = 138
 OPT_SSPI_LOGON = 139
 OPT_PRAGMA_HEARTBEAT = 140
 OPT_EXOPL = 255
+# The MUD community's options: not in the IANA registry, so option_name() doesn't name them
+OPT_MSSP = 70
+OPT_ZMP = 93
+OPT_GMCP = 201
+MSSP_VAR = 1
+MSSP_VAL = 2
 SB_IS = 0
 SB_SEND = 1
 SB_INFO = 2

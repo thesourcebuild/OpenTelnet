@@ -26,6 +26,7 @@ static otelnet_charset_t s_charset;
 static otelnet_lflow_t s_lflow;
 static otelnet_linemode_t s_linemode;
 static otelnet_comport_t s_comport;
+static otelnet_mssp_t s_mssp;
 
 static const otelnet_option_t *option_for(uint8_t code) {
   const otelnet_option_t *opt;
@@ -79,6 +80,15 @@ static const otelnet_option_t *option_for(uint8_t code) {
   case OTELNET_OPT_COM_PORT:
     opt = &otelnet_opt_comport;
     break;
+  case OTELNET_OPT_MSSP:
+    opt = &otelnet_opt_mssp;
+    break;
+  case OTELNET_OPT_GMCP:
+    opt = &otelnet_opt_gmcp;
+    break;
+  case OTELNET_OPT_ZMP:
+    opt = &otelnet_opt_zmp;
+    break;
   default:
     s_own[code].code = code;
     s_own[code].min_sb = 1U;
@@ -125,6 +135,9 @@ static void *state_for(const v_case_t *c, uint8_t code) {
   case OTELNET_OPT_COM_PORT:
     state = &s_comport;
     break;
+  case OTELNET_OPT_MSSP:
+    state = &s_mssp;
+    break;
   default:
     break;
   }
@@ -159,6 +172,8 @@ static void setup(const v_case_t *c) {
   s_linemode.mode = c->lm_mode;
   s_linemode.slc = c->lm_slc;
   memset(&s_comport, 0, sizeof(s_comport));
+  s_mssp.vars = c->mssp;
+  s_mssp.count = c->mssp_count;
   for (size_t i = 0; i < c->use_count; i++) {
     ASSERT_EQ(otelnet_use(h_t, option_for(c->uses[i].code), state_for(c, c->uses[i].code),
                           c->uses[i].policy),
@@ -199,6 +214,10 @@ static int32_t call(const v_step_t *s) {
     rc = otelnet_send_sb(h_t, (uint8_t)a[0], s->bytes, s->bytes_len);
   } else if (strcmp(s->call, "write") == 0) {
     rc = otelnet_write(h_t, s->bytes, s->bytes_len);
+  } else if (strcmp(s->call, "gmcp_send") == 0) {
+    rc = otelnet_gmcp_send(h_t, s->text, s->bytes, s->bytes_len);
+  } else if (strcmp(s->call, "zmp_send") == 0) {
+    rc = otelnet_zmp_send(h_t, s->strings, s->string_count);
   } else if (strcmp(s->call, "write_text") == 0) {
     rc = otelnet_write_text(h_t, s->bytes, s->bytes_len);
   } else if (strcmp(s->call, "set_text_input") == 0) {

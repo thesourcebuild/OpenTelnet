@@ -128,6 +128,12 @@ const char *otelnet_trace_option_name(uint8_t opt) {
 
   if ((size_t)opt < (sizeof(s_option_names) / sizeof(s_option_names[0]))) {
     name = s_option_names[opt];
+  } else if (opt == OTELNET_OPT_MSSP) {
+    name = "MSSP";
+  } else if (opt == OTELNET_OPT_ZMP) {
+    name = "ZMP";
+  } else if (opt == OTELNET_OPT_GMCP) {
+    name = "GMCP";
   } else if (opt == 255U) {
     name = "EXOPL";
   } else {

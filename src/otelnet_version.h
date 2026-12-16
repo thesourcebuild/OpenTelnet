@@ -18,17 +18,17 @@
 #define OTELNET_VERSION_MAJOR 0U
 
 /** @brief Minor version. */
-#define OTELNET_VERSION_MINOR 1U
+#define OTELNET_VERSION_MINOR 2U
 
 /** @brief Patch version. */
-#define OTELNET_VERSION_PATCH 10U
+#define OTELNET_VERSION_PATCH 0U
 
 /** @brief The version as one number, 0xMMmmpp, to compare in the preprocessor. */
 #define OTELNET_VERSION_NUMBER                                                                 \
   ((OTELNET_VERSION_MAJOR << 16) | (OTELNET_VERSION_MINOR << 8) | OTELNET_VERSION_PATCH)
 
 /** @brief The version as text. */
-#define OTELNET_VERSION_STRING "0.1.10"
+#define OTELNET_VERSION_STRING "0.2.0"
 
 #endif /* OTELNET_VERSION_H */
 

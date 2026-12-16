@@ -1,0 +1,133 @@
+{
+  "about": "The MUD community's options: MSSP, GMCP and ZMP, as cases of the core, run by both runners as the other vectors are.",
+  "cases": [
+    {
+      "name": "mssp_server_sends_its_table",
+      "rfc": "MSSP (tintin.mudhalla.net/protocols/mssp): the table on DO, an array as one MSSP_VAR",
+      "setup": "bare",
+      "use": [{"option": "mssp", "policy": "local"}],
+      "mssp": [["NAME", "OpenTelnet"], ["PLAYERS", "3"], ["PORT", "23"], ["PORT", "2323"]],
+      "steps": [
+        {"call": "request_local", "args": [70, 1], "rc": 0, "out": "FF FB 46"},
+        {"in": "FF FD 46", "out": "FF FA 46 01 4E 41 4D 45 02 4F 70 65 6E 54 65 6C 6E 65 74 01 50 4C 41 59 45 52 53 02 33 01 50 4F 52 54 02 32 33 02 32 33 32 33 FF F0", "events": "OPTION 70 local on"}
+      ]
+    },
+    {
+      "name": "mssp_empty_table_sends_nothing",
+      "rfc": "MSSP (tintin.mudhalla.net/protocols/mssp)",
+      "setup": "bare",
+      "use": [{"option": "mssp", "policy": "local"}],
+      "steps": [
+        {"in": "FF FD 46", "out": "FF FB 46", "events": "OPTION 70 local on"}
+      ]
+    },
+    {
+      "name": "mssp_crawler_reads_the_table",
+      "rfc": "MSSP (tintin.mudhalla.net/protocols/mssp): a value per event, an array's name repeated, a name alone skipped",
+      "setup": "bare",
+      "use": [{"option": "mssp", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 46", "out": "FF FD 46", "events": "OPTION 70 remote on"},
+        {"in": "FF FA 46 01 4E 41 4D 45 02 4D 55 44 01 50 4F 52 54 02 32 33 02 34 30 30 30 01 45 4D 50 54 59 01 43 4F 44 45 42 41 53 45 02 FF FF 41 01 48 54 54 50 53 02 FF F0", "events": "MSSP 0/5 NAME=MUD; MSSP 1/5 PORT=23; MSSP 2/5 PORT=4000; MSSP 3/5 CODEBASE=\\xFFA; MSSP 4/5 HTTPS="}
+      ]
+    },
+    {
+      "name": "mssp_malformed_tables",
+      "rfc": "MSSP (tintin.mudhalla.net/protocols/mssp)",
+      "setup": "bare",
+      "use": [{"option": "mssp", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB 46", "out": "FF FD 46", "events": "OPTION 70 remote on"},
+        {"in": "FF FA 46 02 78 FF F0", "events": "WARN SB_MALFORMED 70"},
+        {"in": "FF FA 46 01 02 78 FF F0", "events": "WARN SB_MALFORMED 70"},
+        {"in": "FF FA 46 01 4E 01 4D FF F0", "events": "WARN SB_MALFORMED 70"},
+        {"in": "FF FA 46 FF F0", "events": "WARN SB_MALFORMED 70"}
+      ]
+    },
+    {
+      "name": "mssp_table_comes_from_the_server",
+      "rfc": "MSSP (tintin.mudhalla.net/protocols/mssp): only the server sends one",
+      "setup": "bare",
+      "use": [{"option": "mssp", "policy": "local"}],
+      "mssp": [["NAME", "X"]],
+      "steps": [
+        {"in": "FF FD 46", "out": "FF FB 46 FF FA 46 01 4E 41 4D 45 02 58 FF F0", "events": "OPTION 70 local on"},
+        {"in": "FF FA 46 01 4E 02 58 FF F0", "events": "WARN SB_NOT_ON 70"}
+      ]
+    },
+    {
+      "name": "gmcp_messages_both_ways",
+      "rfc": "GMCP (tintin.mudhalla.net/protocols/gmcp): Package.Message, a space, the data",
+      "setup": "bare",
+      "use": [{"option": "gmcp", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [201, 1], "rc": 0, "out": "FF FB C9"},
+        {"in": "FF FD C9", "events": "OPTION 201 local on"},
+        {"in": "FF FA C9 43 6F 72 65 2E 48 65 6C 6C 6F 20 7B 22 63 6C 69 65 6E 74 22 3A 22 4D 75 64 6C 65 74 22 2C 22 76 65 72 73 69 6F 6E 22 3A 22 34 2E 31 37 22 7D FF F0", "events": "GMCP Core.Hello {\"client\":\"Mudlet\",\"version\":\"4.17\"}"},
+        {"in": "FF FA C9 43 6F 72 65 2E 50 69 6E 67 FF F0", "events": "GMCP Core.Ping"},
+        {"in": "FF FA C9 52 6F 6F 6D 2E 49 6E 66 6F 20 FF FF FF F0", "events": "GMCP Room.Info \\xFF"},
+        {"call": "gmcp_send", "text": "Char.Vitals", "bytes": "7B 22 68 70 22 3A 31 30 7D", "rc": 0, "out": "FF FA C9 43 68 61 72 2E 56 69 74 61 6C 73 20 7B 22 68 70 22 3A 31 30 7D FF F0"},
+        {"call": "gmcp_send", "text": "Core.Goodbye", "rc": 0, "out": "FF FA C9 43 6F 72 65 2E 47 6F 6F 64 62 79 65 FF F0"},
+        {"call": "gmcp_send", "text": "A.B", "bytes": "FF", "rc": 0, "out": "FF FA C9 41 2E 42 20 FF FF FF F0"}
+      ]
+    },
+    {
+      "name": "gmcp_client_side",
+      "rfc": "GMCP (tintin.mudhalla.net/protocols/gmcp): the client, after the server's WILL",
+      "setup": "bare",
+      "use": [{"option": "gmcp", "policy": "remote"}],
+      "steps": [
+        {"in": "FF FB C9", "out": "FF FD C9", "events": "OPTION 201 remote on"},
+        {"call": "gmcp_send", "text": "Core.Hello", "bytes": "7B 7D", "rc": 0, "out": "FF FA C9 43 6F 72 65 2E 48 65 6C 6C 6F 20 7B 7D FF F0"},
+        {"in": "FF FA C9 43 68 61 72 2E 4E 61 6D 65 20 22 78 22 FF F0", "events": "GMCP Char.Name \"x\""}
+      ]
+    },
+    {
+      "name": "gmcp_refusals",
+      "rfc": "GMCP (tintin.mudhalla.net/protocols/gmcp)",
+      "setup": "bare",
+      "use": [{"option": "gmcp", "policy": "local"}],
+      "steps": [
+        {"call": "gmcp_send", "text": "Core.Ping", "rc": -1},
+        {"in": "FF FA C9 43 6F 72 65 2E 50 69 6E 67 FF F0", "events": "WARN SB_NOT_ON 201"},
+        {"in": "FF FD C9", "out": "FF FB C9", "events": "OPTION 201 local on"},
+        {"in": "FF FA C9 FF F0", "events": "WARN SB_MALFORMED 201"},
+        {"in": "FF FA C9 20 7B 7D FF F0", "events": "WARN SB_MALFORMED 201"},
+        {"call": "gmcp_send", "text": "", "rc": -1},
+        {"call": "gmcp_send", "text": "Core Ping", "rc": -1}
+      ]
+    },
+    {
+      "name": "zmp_commands_both_ways",
+      "rfc": "ZMP (zmp.sourcemud.org): NUL-terminated strings, the command first",
+      "setup": "bare",
+      "use": [{"option": "zmp", "policy": "local"}],
+      "steps": [
+        {"call": "request_local", "args": [93, 1], "rc": 0, "out": "FF FB 5D"},
+        {"in": "FF FD 5D", "events": "OPTION 93 local on"},
+        {"in": "FF FA 5D 7A 6D 70 2E 63 68 65 63 6B 00 63 6F 6C 6F 72 2E 00 FF F0", "events": "ZMP 2 zmp.check color."},
+        {"in": "FF FA 5D 7A 6D 70 2E 70 69 6E 67 00 FF F0", "events": "ZMP 1 zmp.ping"},
+        {"in": "FF FA 5D 78 2E 79 00 00 FF FF 00 FF F0", "events": "ZMP 3 x.y  \\xFF"},
+        {"call": "zmp_send", "strings": ["zmp.time", "2026-12-17 10:00:00"], "rc": 0, "out": "FF FA 5D 7A 6D 70 2E 74 69 6D 65 00 32 30 32 36 2D 31 32 2D 31 37 20 31 30 3A 30 30 3A 30 30 00 FF F0"},
+        {"call": "zmp_send", "strings": ["x.y", ""], "rc": 0, "out": "FF FA 5D 78 2E 79 00 00 FF F0"}
+      ]
+    },
+    {
+      "name": "zmp_refusals",
+      "rfc": "ZMP (zmp.sourcemud.org)",
+      "setup": "bare",
+      "use": [{"option": "zmp", "policy": "remote"}],
+      "steps": [
+        {"call": "zmp_send", "strings": ["zmp.ping"], "rc": -1},
+        {"in": "FF FA 5D 7A 6D 70 2E 70 69 6E 67 00 FF F0", "events": "WARN SB_NOT_ON 93"},
+        {"in": "FF FB 5D", "out": "FF FD 5D", "events": "OPTION 93 remote on"},
+        {"call": "zmp_send", "strings": ["zmp.ping"], "rc": 0, "out": "FF FA 5D 7A 6D 70 2E 70 69 6E 67 00 FF F0"},
+        {"in": "FF FA 5D 7A 6D 70 2E 70 69 6E 67 FF F0", "events": "WARN SB_MALFORMED 93"},
+        {"in": "FF FA 5D 00 78 00 FF F0", "events": "WARN SB_MALFORMED 93"},
+        {"in": "FF FA 5D FF F0", "events": "WARN SB_MALFORMED 93"},
+        {"call": "zmp_send", "rc": -1},
+        {"call": "zmp_send", "strings": [""], "rc": -1}
+      ]
+    }
+  ]
+}

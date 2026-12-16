@@ -346,6 +346,30 @@ void h_describe(const otelnet_event_t *ev) {
     n = snprintf(line, sizeof(line), "SB %u", ev->sb.option);
     (void)append_hex(line, sizeof(line), n, &ev->sb.data);
     break;
+  case OTELNET_EV_MSSP:
+    n = snprintf(line, sizeof(line), "MSSP %u/%u ", ev->mssp.index, ev->mssp.count);
+    n = append_text(line, sizeof(line), n, &ev->mssp.name);
+    n += snprintf(&line[n], sizeof(line) - (size_t)n, "=");
+    (void)append_text(line, sizeof(line), n, &ev->mssp.value);
+    break;
+  case OTELNET_EV_GMCP:
+    n = snprintf(line, sizeof(line), "GMCP ");
+    n = append_text(line, sizeof(line), n, &ev->gmcp.package);
+    if (ev->gmcp.data.len > 0U) {
+      n += snprintf(&line[n], sizeof(line) - (size_t)n, " ");
+      (void)append_text(line, sizeof(line), n, &ev->gmcp.data);
+    }
+    break;
+  case OTELNET_EV_ZMP: {
+    otelnet_bytes_t arg;
+
+    n = snprintf(line, sizeof(line), "ZMP %u", ev->zmp.argc);
+    for (size_t i = 0U; otelnet_zmp_arg(ev, i, &arg); i++) {
+      n += snprintf(&line[n], sizeof(line) - (size_t)n, " ");
+      n = append_text(line, sizeof(line), n, &arg);
+    }
+    break;
+  }
   case OTELNET_EV_WARNING:
     if (ev->warning.has_option) {
       snprintf(line, sizeof(line), "WARN %s %u", otelnet_warning_name(ev->warning.code),

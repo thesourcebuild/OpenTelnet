@@ -16,6 +16,7 @@ from otelnet import opcodes as op  # noqa: E402
 from otelnet import opt_binary, opt_echo, opt_eor, opt_naws, opt_sga, opt_status, opt_tm  # noqa: E402
 from otelnet import opt_charset, opt_comport, opt_environ, opt_lflow, opt_linemode  # noqa: E402
 from otelnet import opt_tspeed, opt_ttype, opt_xdisploc  # noqa: E402
+from otelnet import opt_gmcp, opt_mssp, opt_zmp  # noqa: E402
 
 POLICIES = {"local": 1, "remote": 2, "both": 3, "one_shot": 4}
 OPTIONS = {
@@ -25,7 +26,8 @@ OPTIONS = {
     "lflow": opt_lflow.option, "linemode": opt_linemode.option,
     "xdisploc": opt_xdisploc.option, "environ": opt_environ.old_option,
     "new_environ": opt_environ.new_option, "charset": opt_charset.option,
-    "comport": opt_comport.option,
+    "comport": opt_comport.option, "mssp": opt_mssp.option, "gmcp": opt_gmcp.option,
+    "zmp": opt_zmp.option,
 }
 ENV_KINDS = {"VAR": op.ENV_VAR, "USERVAR": op.ENV_USERVAR}
 
@@ -74,6 +76,8 @@ def state_for(case, name):
         state = opt_environ.State(env_vars(case.get("environ", [])))
     elif name == "charset":
         state = opt_charset.State([latin1(n) for n in case.get("charset", [])])
+    elif name == "mssp":
+        state = opt_mssp.State([(latin1(n), latin1(v)) for n, v in case.get("mssp", [])])
     elif name == "lflow" and "lflow" in case:
         state = opt_lflow.State(case["lflow"])
     elif name == "linemode":
@@ -132,6 +136,10 @@ def call(c, step):
         rc = t.send_sb(a[0], data)
     elif name == "write":
         rc = t.write(data)
+    elif name == "gmcp_send":
+        rc = opt_gmcp.send(t, latin1(step["text"]), data)
+    elif name == "zmp_send":
+        rc = opt_zmp.send(t, [latin1(a) for a in step.get("strings", [])])
     elif name == "write_text":
         rc = t.write_text(data)
     elif name == "set_text_input":

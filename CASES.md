@@ -111,6 +111,21 @@ and the Python twin run the same cases under the same names:
 | `sb_while_asked_off_linemode_waits_for_do` | RFC 1143 section 7, RFC 1184 section 2: by default the client opens on DO |
 | `sb_while_asked_linemode_opens_once` | BSD telnet's suboption(), RFC 1184 sections 2.2 and 5.5: the first block starts the side, the late DO doesn't again |
 
+## Vectors: `mud.json`
+
+| Case | Source |
+| --- | --- |
+| `mssp_server_sends_its_table` | MSSP (tintin.mudhalla.net/protocols/mssp): the table on DO, an array as one MSSP_VAR |
+| `mssp_empty_table_sends_nothing` | MSSP (tintin.mudhalla.net/protocols/mssp) |
+| `mssp_crawler_reads_the_table` | MSSP (tintin.mudhalla.net/protocols/mssp): a value per event, an array's name repeated, a name alone skipped |
+| `mssp_malformed_tables` | MSSP (tintin.mudhalla.net/protocols/mssp) |
+| `mssp_table_comes_from_the_server` | MSSP (tintin.mudhalla.net/protocols/mssp): only the server sends one |
+| `gmcp_messages_both_ways` | GMCP (tintin.mudhalla.net/protocols/gmcp): Package.Message, a space, the data |
+| `gmcp_client_side` | GMCP (tintin.mudhalla.net/protocols/gmcp): the client, after the server's WILL |
+| `gmcp_refusals` | GMCP (tintin.mudhalla.net/protocols/gmcp) |
+| `zmp_commands_both_ways` | ZMP (zmp.sourcemud.org): NUL-terminated strings, the command first |
+| `zmp_refusals` | ZMP (zmp.sourcemud.org) |
+
 ## Vectors: `options.json`
 
 | Case | Source |

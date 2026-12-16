@@ -1,0 +1,6 @@
+from otelnet.core import Event, Option, Telnet
+
+option: Option
+
+def send(t: Telnet, args: list[bytes] | tuple[bytes, ...]) -> int: ...
+def arg(ev: Event, index: int) -> bytes | None: ...

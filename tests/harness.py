@@ -13,6 +13,7 @@ if _HERE + "/../python" not in sys.path:
 from otelnet import core  # noqa: E402
 from otelnet import opcodes as op  # noqa: E402
 from otelnet import opt_binary  # noqa: E402
+from otelnet import opt_zmp  # noqa: E402
 from otelnet import client as client_mod  # noqa: E402
 from otelnet import server as server_mod  # noqa: E402
 
@@ -129,6 +130,21 @@ def describe(ev):
         text = "LFLOW %d" % ev.lflow_mode
     elif t == core.EV_SB:
         text = "SB %d%s" % (ev.sb_option, hexbytes(ev.sb_data))
+    elif t == core.EV_MSSP:
+        text = "MSSP %d/%d %s=%s" % (ev.mssp_index, ev.mssp_count, show(ev.mssp_name),
+                                     show(ev.mssp_value))
+    elif t == core.EV_GMCP:
+        text = "GMCP " + show(ev.gmcp_package)
+        if len(ev.gmcp_data) > 0:
+            text += " " + show(ev.gmcp_data)
+    elif t == core.EV_ZMP:
+        text = "ZMP %d" % ev.zmp_argc
+        i = 0
+        arg = opt_zmp.arg(ev, i)
+        while arg is not None:
+            text += " " + show(arg)
+            i += 1
+            arg = opt_zmp.arg(ev, i)
     elif t == core.EV_WARNING:
         text = "WARN %s %s" % (core.warning_name(ev.warning_code),
                                ev.warning_option if ev.warning_has_option else "-")
