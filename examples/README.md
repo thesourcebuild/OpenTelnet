@@ -103,6 +103,40 @@ line at its current settings.
   already has the extension's lines, which name the SDK, toolchain and picotool versions it
   installs. *Switch Board* chooses `pico_w` or `pico2_w`.
 
+## The COM-PORT bridge
+
+The bridge puts a board's serial port on the network, one client at a time. At startup it
+prints its address, how to connect, the pins and the serial settings on its console (USB
+serial, or the ESP-IDF monitor).
+
+| Board | TX | RX |
+| --- | --- | --- |
+| Pico W, Pico 2 W (Pico SDK) | GP4 (pin 6) | GP5 (pin 7) |
+| ESP32 (ESP-IDF, `bridge_config.h`) | GPIO17 | GPIO16 |
+| ESP32 (Arduino) | 17 | 16 |
+| Pico W (Arduino, arduino-pico) | GP0 (pin 1) | GP1 (pin 2) |
+| UNO R4 WiFi (Arduino) | D1 | D0 |
+
+Cross the lines to your device (the board's TX to its RX, RX to its TX), join the grounds,
+and keep to 3.3 V logic. The serial port starts at 115200 8N1.
+
+- **A plain Telnet client** works at the serial port's settings: in PuTTY, choose *Telnet*,
+  the board's address and port 2217; or `telnet <address> 2217`. The bridge asks for
+  character mode and BINARY, so PuTTY doesn't echo locally: what you type shows only if
+  the device echoes it.
+- **An RFC 2217 client** sets the serial port too: `python -m serial.tools.miniterm
+  rfc2217://<address>:2217 9600`, or `serial.serial_for_url("rfc2217://<address>:2217")`
+  in pyserial.
+- **Loopback test**: join the board's TX and RX (on the Pico W, pins 6 and 7), connect, and
+  what you type comes back.
+
+The console then says who connected and which kind of client it is (plain Telnet, at the
+settings it finds, or RFC 2217, which sets them), each setting the client changes, and when
+the client leaves, what passed each way (`Client gone: 12 bytes to the serial port, 340 from
+it`). A second client that comes while a session runs is told `Busy: another client has the
+serial port` before its connection closes. On the Pico W the LED is off while it joins the
+network, on once the bridge listens, and blinks with the traffic.
+
 ## One session at a time
 
 The single-session servers differ in what they do with a second client, as their ports do:

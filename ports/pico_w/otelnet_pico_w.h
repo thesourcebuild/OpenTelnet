@@ -167,6 +167,8 @@ typedef struct {
   uint32_t waiting_ms;        /**< When it came (lwIP lock). */
   bool probe_due;             /**< The session's client is still to be probed (lwIP lock). */
   bool arrived;               /**< A client took the free session (lwIP lock). */
+  const uint8_t *busy;        /**< What a client turned away gets, or NULL. */
+  size_t busy_len;            /**< Its length. */
 } otelnet_pico_server_t;
 
 /*=======================================================================================
@@ -193,6 +195,13 @@ bool otelnet_pico_take(otelnet_pico_conn_t *conn, struct tcp_pcb *pcb);
  *        initialised yet.
  */
 void otelnet_pico_attach(otelnet_pico_conn_t *conn, otelnet_t *t, otelnet_io_t *io);
+
+/**
+ * @brief The address of @p conn's peer ("192.168.100.5"), in @p text (@p size bytes,
+ *        NUL-terminated; 46 hold any address).
+ * @return true when @p conn has a peer and @p text was set.
+ */
+bool otelnet_pico_peer_address(otelnet_pico_conn_t *conn, char *text, size_t size);
 
 /**
  * @brief Start connecting to @p host (a name, with @c LWIP_DNS, or an address) on @p port.
@@ -236,6 +245,14 @@ int32_t otelnet_pico_server_poll(otelnet_pico_server_t *s);
 
 /** @brief Stop listening, and turn away a client still waiting. The session is not touched. */
 void otelnet_pico_server_stop(otelnet_pico_server_t *s);
+
+/**
+ * @brief Set what a client the server turns away gets before its connection closes ("Busy:
+ *        another client has the serial port\r\n"), sent as it is; NULL for nothing (the
+ *        default). Kept by pointer. Call it after @c otelnet_pico_server_start(), which
+ *        clears it.
+ */
+void otelnet_pico_server_set_busy(otelnet_pico_server_t *s, const uint8_t *text, size_t len);
 
 #ifdef __cplusplus
 }

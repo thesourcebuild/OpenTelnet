@@ -85,6 +85,20 @@ uint32_t example_idf_now_ms(void) {
   return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
+bool example_idf_address(char *text, size_t size) {
+  esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  esp_netif_ip_info_t info;
+  bool found = false;
+
+  if (text != NULL && size > 0U && netif != NULL && esp_netif_get_ip_info(netif, &info) == ESP_OK &&
+      info.ip.addr != 0U) {
+    (void)snprintf(text, size, IPSTR, IP2STR(&info.ip));
+    found = true;
+  }
+
+  return found;
+}
+
 void example_idf_print(void *ctx, const char *line) {
   (void)ctx;
   printf("%s\n", line);

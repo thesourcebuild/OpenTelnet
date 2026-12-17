@@ -10,7 +10,12 @@
  * direction only once BINARY is on in that direction, since the NVT rules would otherwise drop
  * NULs and add some: the serial port to the client needs our BINARY (until then the UART's
  * own buffer holds its data), the client to the serial port needs the client's (data that
- * comes before it, or from a client that refuses it, is dropped, and logged). The client's FLOWCONTROL-SUSPEND stops what goes to it.
+ * comes before it, or from a client that refuses it, is dropped, and logged). The client's
+ * FLOWCONTROL-SUSPEND stops what goes to it.
+ *
+ * Besides the events, the log says which kind of client it is (an RFC 2217 one, which sets
+ * the serial port, or a plain Telnet one, at the settings it finds), each setting the client
+ * changes, in words, and at the end what passed each way.
  *
  * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
  *
@@ -52,7 +57,26 @@ typedef struct {
   void *serial_ctx;                           /**< Its context. */
   bool dropped;                               /**< Data came before the client's BINARY. */
   bool over;                                  /**< A send to the client failed. */
+  bool told;                                  /**< The kind of client was logged. */
+  uint32_t to_serial;                         /**< Bytes the client sent to the serial port. */
+  uint32_t from_serial;                       /**< Bytes the serial port sent to the client. */
 } example_bridge_t;
+
+/**
+ * @brief Print how to reach the bridge, once it listens: the address and port for a plain
+ *        Telnet client (PuTTY) and for an RFC 2217 client (pyserial), the serial port's pins
+ *        and settings, and the loopback test.
+ *
+ * @param[in] print     The console.
+ * @param[in] ctx       Its context.
+ * @param[in] address   The board's address ("192.168.100.24").
+ * @param[in] port      The port it listens on.
+ * @param[in] wiring    The serial port's pins, as the board names them
+ *                      ("uart1 TX GP4 (pin 6), RX GP5 (pin 7)").
+ * @param[in] settings  The serial port's settings now.
+ */
+void example_bridge_banner(example_print_fn print, void *ctx, const char *address, uint16_t port,
+                           const char *wiring, const example_port_settings_t *settings);
 
 /**
  * @brief Start a bridge session on a new connection.
@@ -91,6 +115,10 @@ int8_t example_bridge_from_serial(example_bridge_t *b, const uint8_t *buf, size_
 
 /** @brief Report line state bits (@c OTELNET_CPC_LINESTATE_*) the client's mask asks for. */
 void example_bridge_linestate(example_bridge_t *b, uint8_t state);
+
+/** @brief The session is over: log what passed each way ("Client gone: 12 bytes to the
+ *         serial port, 340 from it"). */
+void example_bridge_end(example_bridge_t *b);
 
 #ifdef __cplusplus
 }

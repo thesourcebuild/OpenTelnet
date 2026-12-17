@@ -31,6 +31,10 @@
 #define BRIDGE_TX_PIN  4U
 #define BRIDGE_RX_PIN  5U
 #define BRIDGE_PORT    2217U /* RFC 2217's usual port */
+#define BRIDGE_WIRING  "uart1 TX GP4 (pin 6), RX GP5 (pin 7)"
+
+/* The LED: off while joining, on once the bridge listens, off for a moment with traffic. */
+#define LED_BLINK_MS 50U
 
 /* The data register's error bits, which come with each character (RP2040 / RP2350 UART). */
 #define UART_DR_FE 0x100U /* framing */
@@ -45,6 +49,38 @@ static example_bridge_t s_bridge;
 
 /** @brief The settings the UART runs with now. */
 static example_port_settings_t s_applied;
+
+/** @brief What a client gets when another one has the session. */
+static const char s_busy[] = "Busy: another client has the serial port\r\n";
+
+/** @brief The LED's state, and the traffic it last saw. */
+static bool s_led_on;
+static uint32_t s_led_dark_ms;
+static uint32_t s_led_bytes;
+
+/** @brief Light the LED, or not. */
+static void led_set(bool on) {
+  cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, on);
+  s_led_on = on;
+}
+
+/** @brief On a pass of the main loop: off for a moment when data has passed, then on again. */
+static void led_update(void) {
+  uint32_t bytes = s_bridge.to_serial + s_bridge.from_serial;
+  uint32_t now = example_pico_now_ms();
+
+  if (bytes != s_led_bytes) {
+    s_led_bytes = bytes;
+    if (s_led_on) {
+      led_set(false);
+      s_led_dark_ms = now;
+    }
+  } else if (!s_led_on && (uint32_t)(now - s_led_dark_ms) >= LED_BLINK_MS) {
+    led_set(true);
+  } else {
+    /* As it is. */
+  }
+}
 
 /** @brief Apply the client's settings to the UART; false for what it can't take. */
 static bool uart_apply(void *ctx, const example_port_settings_t *want) {
@@ -130,8 +166,15 @@ int main(void) {
       printf("Could not listen on port %u\n", (unsigned)BRIDGE_PORT);
     } else {
       bool session = false;
+      char address[48];
 
-      printf("OpenTelnet COM-PORT bridge on port %u\n", (unsigned)BRIDGE_PORT);
+      otelnet_pico_server_set_busy(&s_server, (const uint8_t *)s_busy, sizeof(s_busy) - 1U);
+      if (!example_pico_address(address, sizeof(address))) {
+        (void)snprintf(address, sizeof(address), "<the board's address>");
+      }
+      example_bridge_banner(example_pico_print, NULL, address, BRIDGE_PORT, BRIDGE_WIRING,
+                            &s_applied);
+      led_set(true);
       for (;;) {
         int32_t ev;
 
@@ -142,7 +185,11 @@ int main(void) {
           example_port_t port;
           otelnet_io_t io;
 
-          printf("Client connected\n");
+          if (otelnet_pico_peer_address(&s_conn, address, sizeof(address))) {
+            printf("Client %s connected\n", address);
+          } else {
+            printf("Client connected\n");
+          }
           port.apply = uart_apply;
           port.purge = uart_purge;
           port.ctx = NULL;
@@ -154,15 +201,16 @@ int main(void) {
             otelnet_pico_close(&s_conn);
           }
         } else if (ev == OTELNET_PICO_REFUSED) {
-          printf("A client was turned away: the session's client is still there\n");
+          printf("A client was turned away, told the serial port is busy\n");
         } else {
           /* Nothing new. */
         }
         if (session && (example_bridge_poll(&s_bridge) != OTELNET_OK || !uart_pump())) {
           otelnet_pico_close(&s_conn);
           session = false;
-          printf("Client gone\n");
+          example_bridge_end(&s_bridge);
         }
+        led_update();
       }
     }
     cyw43_arch_deinit();

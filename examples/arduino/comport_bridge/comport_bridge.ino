@@ -37,7 +37,15 @@
 #if defined(ARDUINO_ARCH_ESP32)
 #define BRIDGE_RX_PIN 16
 #define BRIDGE_TX_PIN 17
+#define BRIDGE_WIRING "Serial1 TX 17, RX 16"
+#elif defined(ARDUINO_ARCH_RP2040)
+#define BRIDGE_WIRING "Serial1 TX GP0 (pin 1), RX GP1 (pin 2)"
+#else
+#define BRIDGE_WIRING "Serial1 TX D1, RX D0"
 #endif
+
+/* What a client gets when another one has the session. */
+static const char s_busy[] = "Busy: another client has the serial port\r\n";
 
 static WiFiServer s_wifi_server(BRIDGE_PORT);
 static otelnet_arduino_server_t s_server;
@@ -52,12 +60,34 @@ static bool s_session;
 static bool s_over;
 static bool s_suspended; /* the client asked us to stop sending (FLOWCONTROL-SUSPEND) */
 static bool s_dropped;   /* data came before the client's BINARY */
+static bool s_told;      /* the kind of client was printed */
+static uint32_t s_to_serial;   /* bytes the client sent to Serial1 */
+static uint32_t s_from_serial; /* bytes Serial1 sent to the client */
 
 /* Serial1's settings now, as RFC 2217 values. */
 static uint32_t s_baud = 115200U;
 static uint8_t s_datasize = 8U;
 static uint8_t s_parity = OTELNET_CPC_PARITY_NONE;
 static uint8_t s_stopsize = OTELNET_CPC_STOPSIZE_1;
+
+/** Serial1's settings in words ("115200 8N1"), then the end of the line. */
+static void print_settings(void) {
+  Serial.print(s_baud);
+  Serial.print(' ');
+  Serial.print(s_datasize);
+  Serial.print((s_parity == OTELNET_CPC_PARITY_ODD) ? 'O'
+               : (s_parity == OTELNET_CPC_PARITY_EVEN) ? 'E' : 'N');
+  Serial.println((s_stopsize == OTELNET_CPC_STOPSIZE_2) ? "2" : "1");
+}
+
+/** Print, once, a plain Telnet client: data passes, and COM-PORT isn't on. */
+static void tell_kind(otelnet_t *t) {
+  if (!s_told && !otelnet_remote_enabled(t, OTELNET_OPT_COM_PORT)) {
+    s_told = true;
+    Serial.print("Plain Telnet client: the serial port stays at ");
+    print_settings();
+  }
+}
 
 /** The core's SERIAL_* format for a setting, or 0 when Serial1 can't take it. */
 static unsigned long serial_format(uint8_t datasize, uint8_t parity, uint8_t stopsize) {
@@ -94,6 +124,8 @@ static bool serial_apply(uint32_t baud, uint8_t datasize, uint8_t parity, uint8_
     s_datasize = datasize;
     s_parity = parity;
     s_stopsize = stopsize;
+    Serial.print("Serial port now ");
+    print_settings();
   }
 
   return ok;
@@ -190,6 +222,10 @@ static void on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx) {
     Serial.print(otelnet_option_name(ev->option.code));
     Serial.print(ev->option.local ? " (our side) " : " (the peer's side) ");
     Serial.println(ev->option.on ? "on" : (ev->option.refused ? "refused" : "off"));
+    if (ev->option.code == OTELNET_OPT_COM_PORT && !ev->option.local && ev->option.on) {
+      s_told = true;
+      Serial.println("RFC 2217 client: it sets the serial port");
+    }
   }
 }
 
@@ -202,6 +238,9 @@ static bool session_start(void) {
   s_over = false;
   s_suspended = false;
   s_dropped = false;
+  s_told = false;
+  s_to_serial = 0U;
+  s_from_serial = 0U;
   otelnet_arduino_attach(&s_conn, t, &io);
   ok = (otelnet_server_init(&s_srv, &io, &mem) == OTELNET_OK) &&
        (otelnet_use(t, &otelnet_opt_binary, NULL,
@@ -227,7 +266,9 @@ static void session_poll(void) {
   do {
     n = otelnet_read_into(t, buf, sizeof(buf));
     if (n > 0 && otelnet_remote_enabled(t, OTELNET_OPT_BINARY)) {
+      tell_kind(t);
       (void)Serial1.write(buf, (size_t)n);
+      s_to_serial += (uint32_t)n;
     } else if (n > 0 && !s_dropped) {
       s_dropped = true;
       Serial.println("Data before the client's BINARY dropped");
@@ -241,7 +282,11 @@ static void session_poll(void) {
     while (len < sizeof(buf) && Serial1.available() > 0) {
       buf[len++] = (uint8_t)Serial1.read();
     }
+    tell_kind(t);
     s_over = (otelnet_write(t, buf, len) < 0);
+    if (!s_over) {
+      s_from_serial += (uint32_t)len;
+    }
   }
 }
 
@@ -261,6 +306,7 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   otelnet_arduino_init(&s_conn);
   otelnet_arduino_server_init(&s_server, &s_wifi_server);
+  otelnet_arduino_server_set_busy(&s_server, (const uint8_t *)s_busy, sizeof(s_busy) - 1U);
 }
 
 void loop() {
@@ -272,19 +318,39 @@ void loop() {
 
   if (ev == OTELNET_ARDUINO_LISTENING) {
     Serial.print("OpenTelnet COM-PORT bridge on ");
-    Serial.println(WiFi.localIP());
+    Serial.print(WiFi.localIP());
+    Serial.print(" port ");
+    Serial.println(BRIDGE_PORT);
+    Serial.print("  PuTTY or telnet: Telnet to ");
+    Serial.print(WiFi.localIP());
+    Serial.print(", port ");
+    Serial.println(BRIDGE_PORT);
+    Serial.print("  RFC 2217 client: rfc2217://");
+    Serial.print(WiFi.localIP());
+    Serial.print(':');
+    Serial.print(BRIDGE_PORT);
+    Serial.println(" (pyserial)");
+    Serial.print("  Serial port: " BRIDGE_WIRING ", ");
+    print_settings();
+    Serial.println("  Loopback test: join TX and RX, and what you type comes back");
   } else if (ev == OTELNET_ARDUINO_CONNECTED) {
-    Serial.println("Client connected");
+    Serial.print("Client ");
+    Serial.print(s_conn.client.remoteIP());
+    Serial.println(" connected");
     s_session = session_start();
   } else if (ev == OTELNET_ARDUINO_REFUSED) {
-    Serial.println("A client was turned away: a session runs");
+    Serial.println("A client was turned away, told the serial port is busy");
   }
   if (s_session) {
     session_poll();
     if (s_over) {
       otelnet_arduino_close(&s_conn);
       s_session = false;
-      Serial.println("Client gone");
+      Serial.print("Client gone: ");
+      Serial.print(s_to_serial);
+      Serial.print(" bytes to the serial port, ");
+      Serial.print(s_from_serial);
+      Serial.println(" from it");
     }
   }
 }

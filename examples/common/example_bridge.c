@@ -7,11 +7,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include "example_bridge.h"
 
 static void bridge_on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx);
+static void bridge_tell_kind(example_bridge_t *b);
+static void bridge_tell_changes(example_bridge_t *b, const example_port_settings_t *was);
 
 int8_t example_bridge_start(example_bridge_t *b, const otelnet_io_t *io,
                             const example_port_t *port, const example_port_settings_t *initial,
@@ -69,7 +72,9 @@ int8_t example_bridge_poll(example_bridge_t *b) {
     do {
       n = otelnet_read_into(t, buf, sizeof(buf));
       if (n > 0 && otelnet_remote_enabled(t, OTELNET_OPT_BINARY)) {
+        bridge_tell_kind(b);
         b->serial_write(b->serial_ctx, buf, (size_t)n);
+        b->to_serial += (uint32_t)n;
       } else if (n > 0 && !b->dropped) {
         /* Without BINARY the NVT rules have changed the data: it isn't passed on. */
         b->dropped = true;
@@ -93,7 +98,9 @@ int8_t example_bridge_from_serial(example_bridge_t *b, const uint8_t *buf, size_
   int8_t rc = OTELNET_ERR;
 
   if (b != NULL && !b->over) {
+    bridge_tell_kind(b);
     if (otelnet_write(&b->srv.t, buf, len) >= 0 && otelnet_flush(&b->srv.t) == OTELNET_OK) {
+      b->from_serial += (uint32_t)len;
       rc = OTELNET_OK;
     } else {
       b->over = true; /* the client stopped reading, or is gone */
@@ -109,12 +116,91 @@ void example_bridge_linestate(example_bridge_t *b, uint8_t state) {
   }
 }
 
-/** @brief Every event is logged; COM-PORT's go to the serial port. */
+void example_bridge_end(example_bridge_t *b) {
+  if (b != NULL) {
+    char line[96];
+
+    (void)snprintf(line, sizeof(line), "Client gone: %lu bytes to the serial port, %lu from it",
+                   (unsigned long)b->to_serial, (unsigned long)b->from_serial);
+    example_log_line(&b->log, line);
+  }
+}
+
+void example_bridge_banner(example_print_fn print, void *ctx, const char *address, uint16_t port,
+                           const char *wiring, const example_port_settings_t *settings) {
+  if (print != NULL && address != NULL && wiring != NULL && settings != NULL) {
+    char line[160];
+    char now[48];
+
+    example_comport_describe(settings, now, sizeof(now));
+    (void)snprintf(line, sizeof(line), "OpenTelnet COM-PORT bridge on %s port %u", address,
+                   (unsigned)port);
+    print(ctx, line);
+    (void)snprintf(line, sizeof(line), "  PuTTY or telnet: Telnet to %s, port %u", address,
+                   (unsigned)port);
+    print(ctx, line);
+    (void)snprintf(line, sizeof(line), "  RFC 2217 client: rfc2217://%s:%u (pyserial)", address,
+                   (unsigned)port);
+    print(ctx, line);
+    (void)snprintf(line, sizeof(line), "  Serial port: %s, %s", wiring, now);
+    print(ctx, line);
+    print(ctx, "  Loopback test: join TX and RX, and what you type comes back");
+  }
+}
+
+/** @brief Log, once, a plain Telnet client: data passes, and COM-PORT isn't on. */
+static void bridge_tell_kind(example_bridge_t *b) {
+  if (!b->told && !otelnet_remote_enabled(&b->srv.t, OTELNET_OPT_COM_PORT)) {
+    char line[96];
+    char now[48];
+
+    b->told = true;
+    example_comport_describe(&b->comport.now, now, sizeof(now));
+    (void)snprintf(line, sizeof(line), "Plain Telnet client: the serial port stays at %s", now);
+    example_log_line(&b->log, line);
+  }
+}
+
+/** @brief Log the settings the client changed, in words. */
+static void bridge_tell_changes(example_bridge_t *b, const example_port_settings_t *was) {
+  const example_port_settings_t *now = &b->comport.now;
+  char line[80];
+
+  if (now->baud != was->baud || now->datasize != was->datasize || now->parity != was->parity ||
+      now->stopsize != was->stopsize || now->flow != was->flow) {
+    char text[48];
+
+    example_comport_describe(now, text, sizeof(text));
+    (void)snprintf(line, sizeof(line), "Serial port now %s", text);
+    example_log_line(&b->log, line);
+  }
+  if (now->dtr != was->dtr) {
+    example_log_line(&b->log, now->dtr ? "DTR on" : "DTR off");
+  }
+  if (now->rts != was->rts) {
+    example_log_line(&b->log, now->rts ? "RTS on" : "RTS off");
+  }
+  if (now->brk != was->brk) {
+    example_log_line(&b->log, now->brk ? "Break on" : "Break off");
+  }
+}
+
+/** @brief Every event is logged; COM-PORT's go to the serial port, and what they change is
+ *         told; COM-PORT turning on tells an RFC 2217 client. */
 static void bridge_on_event(otelnet_t *t, const otelnet_event_t *ev, void *ctx) {
   example_bridge_t *b = (example_bridge_t *)ctx;
 
   example_log_event(&b->log, ev);
   if (ev->type == OTELNET_EV_COMPORT) {
+    example_port_settings_t was = b->comport.now;
+
     example_comport_event(&b->comport, t, ev);
+    bridge_tell_changes(b, &was);
+  } else if (ev->type == OTELNET_EV_OPTION && ev->option.code == OTELNET_OPT_COM_PORT &&
+             !ev->option.local && ev->option.on) {
+    b->told = true;
+    example_log_line(&b->log, "RFC 2217 client: it sets the serial port");
+  } else {
+    /* Logged only. */
   }
 }

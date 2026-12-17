@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include "example_comport.h"
@@ -108,6 +109,25 @@ example_port_t example_comport_memory(void) {
   port.ctx = NULL;
 
   return port;
+}
+
+void example_comport_describe(const example_port_settings_t *s, char *text, size_t size) {
+  if (s != NULL && text != NULL && size > 0U) {
+    char parity = (s->parity == OTELNET_CPC_PARITY_ODD)     ? 'O'
+                  : (s->parity == OTELNET_CPC_PARITY_EVEN)  ? 'E'
+                  : (s->parity == OTELNET_CPC_PARITY_MARK)  ? 'M'
+                  : (s->parity == OTELNET_CPC_PARITY_SPACE) ? 'S'
+                                                            : 'N';
+    const char *stop = (s->stopsize == OTELNET_CPC_STOPSIZE_2)     ? "2"
+                       : (s->stopsize == OTELNET_CPC_STOPSIZE_1_5) ? "1.5"
+                                                                   : "1";
+    const char *flow = (s->flow == OTELNET_CPC_CONTROL_FLOW_XONXOFF)    ? ", XON/XOFF"
+                       : (s->flow == OTELNET_CPC_CONTROL_FLOW_HARDWARE) ? ", hardware flow control"
+                                                                        : "";
+
+    (void)snprintf(text, size, "%lu %u%c%s%s", (unsigned long)s->baud, (unsigned)s->datasize,
+                   parity, stop, flow);
+  }
 }
 
 example_port_settings_t example_comport_defaults(void) {

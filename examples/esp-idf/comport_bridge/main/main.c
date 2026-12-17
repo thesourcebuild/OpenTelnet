@@ -20,6 +20,9 @@
 
 #include <stdio.h>
 
+#include <arpa/inet.h>
+#include <sys/socket.h>
+
 #include "driver/uart.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -43,6 +46,52 @@ static QueueHandle_t s_uart_events;
 
 /** @brief The settings the UART runs with now. */
 static example_port_settings_t s_applied;
+
+/** @brief What a client gets when another one has the session. */
+static const char s_busy[] = "Busy: another client has the serial port\r\n";
+
+/** @brief The address of @p conn's peer, in @p text; false when it has none. */
+static bool peer_address(const otelnet_socket_conn_t *conn, char *text, size_t size) {
+  struct sockaddr_storage addr;
+  socklen_t len = (socklen_t)sizeof(addr);
+  bool found = false;
+
+  if (getpeername(conn->fd, (struct sockaddr *)&addr, &len) == 0) {
+    if (addr.ss_family == AF_INET) {
+      found = (inet_ntop(AF_INET, &((struct sockaddr_in *)&addr)->sin_addr, text,
+                         (socklen_t)size) != NULL);
+    } else if (addr.ss_family == AF_INET6) {
+      found = (inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&addr)->sin6_addr, text,
+                         (socklen_t)size) != NULL);
+    } else {
+      /* Another family: no address to show. */
+    }
+  }
+
+  return found;
+}
+
+/** @brief Turn away the clients waiting while a session runs: each gets s_busy, then its
+ *         connection closes. */
+static void turn_away_waiting(otelnet_socket_conn_t *listener) {
+  otelnet_socket_conn_t extra;
+
+  otelnet_socket_init(&extra);
+  while (otelnet_socket_accept(listener, 0U, &extra) == 1) {
+    otelnet_io_t io;
+    char address[48];
+
+    /* No protocol on it: the text goes as it is, then the connection closes */
+    otelnet_socket_attach(&extra, NULL, &io);
+    (void)io.send(io.ctx, (const uint8_t *)s_busy, sizeof(s_busy) - 1U);
+    if (peer_address(&extra, address, sizeof(address))) {
+      printf("Client %s turned away, told the serial port is busy\n", address);
+    } else {
+      printf("A client was turned away, told the serial port is busy\n");
+    }
+    otelnet_socket_close(&extra);
+  }
+}
 
 /** @brief Apply the client's settings to the UART; false for what it can't take. */
 static bool uart_apply(void *ctx, const example_port_settings_t *want) {
@@ -150,9 +199,7 @@ static void bridge_serve(otelnet_socket_conn_t *listener, otelnet_socket_conn_t 
 
         on = (n <= 0) || (example_bridge_from_serial(&s_bridge, buf, (size_t)n) == OTELNET_OK);
       }
-      if (otelnet_socket_refuse_waiting(listener) > 0) {
-        printf("Turned away a client: a session runs\n");
-      }
+      turn_away_waiting(listener);
     }
   }
 }
@@ -182,15 +229,27 @@ void app_main(void) {
   } else if (otelnet_socket_listen(&listener, BRIDGE_PORT, 1) != OTELNET_OK) {
     printf("Could not listen on port %u\n", (unsigned)BRIDGE_PORT);
   } else {
-    printf("OpenTelnet COM-PORT bridge on port %u\n", (unsigned)BRIDGE_PORT);
+    char address[48];
+    char wiring[48];
+
+    if (!example_idf_address(address, sizeof(address))) {
+      (void)snprintf(address, sizeof(address), "<the board's address>");
+    }
+    (void)snprintf(wiring, sizeof(wiring), "UART%d TX GPIO%d, RX GPIO%d", (int)BRIDGE_UART,
+                   (int)BRIDGE_TX_PIN, (int)BRIDGE_RX_PIN);
+    example_bridge_banner(example_idf_print, NULL, address, BRIDGE_PORT, wiring, &s_applied);
     for (;;) {
       otelnet_socket_conn_t conn;
 
       if (otelnet_socket_accept(&listener, 1000U, &conn) == 1) {
-        printf("Client connected\n");
+        if (peer_address(&conn, address, sizeof(address))) {
+          printf("Client %s connected\n", address);
+        } else {
+          printf("Client connected\n");
+        }
         bridge_serve(&listener, &conn);
         otelnet_socket_close(&conn);
-        printf("Client gone\n");
+        example_bridge_end(&s_bridge);
       }
     }
   }

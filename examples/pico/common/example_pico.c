@@ -138,6 +138,21 @@ bool example_pico_wifi_join(void) {
   return joined;
 }
 
+bool example_pico_address(char *text, size_t size) {
+  bool found = false;
+
+  if (text != NULL && size > 0U) {
+    cyw43_arch_lwip_begin();
+    if (netif_list != NULL && !ip4_addr_isany(netif_ip4_addr(netif_list))) {
+      found = (ip4addr_ntoa_r(netif_ip4_addr(netif_list), text,
+                              (int)((size > 0x7FFFU) ? 0x7FFFU : size)) != NULL);
+    }
+    cyw43_arch_lwip_end();
+  }
+
+  return found;
+}
+
 uint32_t example_pico_now_ms(void) {
   return to_ms_since_boot(get_absolute_time());
 }

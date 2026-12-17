@@ -12,6 +12,7 @@
 #define EXAMPLE_IDF_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief How long example_idf_wifi_join() waits for an address. */
@@ -26,6 +27,10 @@ bool example_idf_wifi_join(void);
 
 /** @brief Milliseconds since boot (example_now_fn). */
 uint32_t example_idf_now_ms(void);
+
+/** @brief The board's address once joined ("192.168.100.24"), in @p text (@p size bytes,
+ *         NUL-terminated). @return false before it has one. */
+bool example_idf_address(char *text, size_t size);
 
 /** @brief Print one line on the console (example_print_fn). */
 void example_idf_print(void *ctx, const char *line);

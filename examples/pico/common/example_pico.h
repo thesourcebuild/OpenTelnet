@@ -13,6 +13,7 @@
 #define EXAMPLE_PICO_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief How long example_pico_wifi_join() waits to join. */
@@ -33,6 +34,10 @@
  * @return true once joined.
  */
 bool example_pico_wifi_join(void);
+
+/** @brief The board's address once joined ("192.168.100.24"), in @p text (@p size bytes,
+ *         NUL-terminated). @return false before it has one. */
+bool example_pico_address(char *text, size_t size);
 
 /** @brief Milliseconds since boot (example_now_fn). */
 uint32_t example_pico_now_ms(void);

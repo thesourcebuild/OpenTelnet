@@ -21,6 +21,7 @@ extern "C" {
 #endif
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "otelnet.h"
@@ -67,6 +68,13 @@ example_port_t example_comport_memory(void);
 
 /** @brief 115200 8N1, no flow control, DTR and RTS on. */
 example_port_settings_t example_comport_defaults(void);
+
+/**
+ * @brief @p s in words: speed, data bits, parity and stop bits, and the flow control when
+ *        there is one ("115200 8N1", "9600 7E2, XON/XOFF"), in @p text (@p size bytes,
+ *        NUL-terminated).
+ */
+void example_comport_describe(const example_port_settings_t *s, char *text, size_t size);
 
 #ifdef __cplusplus
 }

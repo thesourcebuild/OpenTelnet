@@ -217,6 +217,8 @@ int8_t otelnet_pico_server_start(otelnet_pico_server_t *s, uint16_t port,
     s->waiting_ms = 0U;
     s->probe_due = false;
     s->arrived = false;
+    s->busy = NULL;
+    s->busy_len = 0U;
     cyw43_arch_lwip_begin();
     pcb = tcp_new_ip_type(IPADDR_TYPE_ANY);
     if (pcb != NULL) {
@@ -264,7 +266,14 @@ int32_t otelnet_pico_server_poll(otelnet_pico_server_t *s) {
         s->probe_due = false;
         probe = true;
       } else if ((uint32_t)(pico_now_ms() - s->waiting_ms) >= OTELNET_PICO_TAKEOVER_MS) {
-        /* The session's client didn't reset: it keeps the session. */
+        /* The session's client didn't reset: it keeps the session. The waiting client gets
+         * the busy text, which lwIP sends before the FIN. */
+        if (s->busy != NULL && s->busy_len > 0U) {
+          (void)tcp_write(s->waiting, s->busy,
+                          (u16_t)((s->busy_len > PICO_U16_MAX) ? PICO_U16_MAX : s->busy_len),
+                          TCP_WRITE_FLAG_COPY);
+          (void)tcp_output(s->waiting);
+        }
         (void)pico_close_pcb(s->waiting);
         s->waiting = NULL;
         rc = OTELNET_PICO_REFUSED;
@@ -283,6 +292,30 @@ int32_t otelnet_pico_server_poll(otelnet_pico_server_t *s) {
   }
 
   return rc;
+}
+
+void otelnet_pico_server_set_busy(otelnet_pico_server_t *s, const uint8_t *text, size_t len) {
+  if (s != NULL) {
+    cyw43_arch_lwip_begin();
+    s->busy = text;
+    s->busy_len = (text != NULL) ? len : 0U;
+    cyw43_arch_lwip_end();
+  }
+}
+
+bool otelnet_pico_peer_address(otelnet_pico_conn_t *conn, char *text, size_t size) {
+  bool found = false;
+
+  if (conn != NULL && text != NULL && size > 0U) {
+    cyw43_arch_lwip_begin();
+    if (conn->pcb != NULL) {
+      found = (ipaddr_ntoa_r(&conn->pcb->remote_ip, text,
+                             (int)((size > 0x7FFFU) ? 0x7FFFU : size)) != NULL);
+    }
+    cyw43_arch_lwip_end();
+  }
+
+  return found;
 }
 
 void otelnet_pico_server_stop(otelnet_pico_server_t *s) {
