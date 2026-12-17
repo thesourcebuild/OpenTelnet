@@ -181,7 +181,7 @@ The project builds the ESP-IDF and Pico W examples too, each platform from its o
 | `examples/` | Servers, clients and COM-PORT bridges for every port ([examples/README.md](examples/README.md)) |
 | `tools/proxy/` | `otelnet_proxy`, a Telnet proxy that shows the traffic |
 | `tests/` | C and Python tests; `tests/vectors/` holds the cases both run; `tests/fuzz/` the decoder's fuzz target |
-| `scripts/` | `gen_version_header.py`: the version file written into the C header, `library.properties` and the Python package |
+| `scripts/` | `gen_version_header.py`: the version file written into the C header, `library.properties`, `library.json` and the Python package |
 
 ## References
 

@@ -121,10 +121,10 @@ endif()
 
 # ---------------------------------------------------------------------------------------
 #  The version file is the one place to change the version: scripts/gen_version_header.py
-#  writes it into src/otelnet_version.h, library.properties and the Python package. They are
-#  tracked, for the builds that run no Python (ESP-IDF, the Pico SDK, Arduino); OpenTelnet's
-#  own build rewrites them when the version file changes. A project that adds OpenTelnet
-#  leaves its files alone.
+#  writes it into src/otelnet_version.h, library.properties, library.json and the Python
+#  package. They are tracked, for the builds that run no Python (ESP-IDF, the Pico SDK,
+#  Arduino); OpenTelnet's own build rewrites them when the version file changes. A project
+#  that adds OpenTelnet leaves its files alone.
 # ---------------------------------------------------------------------------------------
 if(OTELNET_TOP_LEVEL)
   find_package(Python3 COMPONENTS Interpreter)
@@ -132,6 +132,7 @@ if(OTELNET_TOP_LEVEL)
     add_custom_command(
       OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/otelnet_version.h
       BYPRODUCTS ${CMAKE_CURRENT_SOURCE_DIR}/library.properties
+                 ${CMAKE_CURRENT_SOURCE_DIR}/library.json
                  ${CMAKE_CURRENT_SOURCE_DIR}/python/otelnet/__init__.py
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_version_header.py
       MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/version

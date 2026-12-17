@@ -1,0 +1,48 @@
+{
+  "name": "OpenTelnet",
+  "version": "0.2.0",
+  "description": "Telnet protocol (RFC 854, RFC 1143) and its options for servers and clients, in plain C99 with static memory. ESP32 (Arduino ESP32 core 3.0 or later), Pico W / Pico 2 W (arduino-pico) and UNO R4 WiFi.",
+  "keywords": [
+    "telnet",
+    "rfc854",
+    "rfc2217",
+    "com-port",
+    "naws",
+    "server",
+    "client",
+    "network"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/thesourcebuild/OpenTelnet",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thesourcebuild/OpenTelnet.git"
+  },
+  "authors": [
+    {
+      "name": "Muhammad Hassaan Shah",
+      "maintainer": true
+    }
+  ],
+  "frameworks": "arduino",
+  "platforms": [
+    "espressif32",
+    "raspberrypi",
+    "renesas-ra"
+  ],
+  "headers": "otelnet_arduino.h",
+  "examples": "examples/arduino/*/*.ino",
+  "export": {
+    "include": [
+      "library.json",
+      "library.properties",
+      "LICENSE",
+      "README.md",
+      "src",
+      "examples/arduino"
+    ],
+    "exclude": [
+      "**/wifi_credentials.h"
+    ]
+  }
+}

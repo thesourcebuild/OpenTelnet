@@ -11,6 +11,7 @@ This writes, each only when its content changes:
 
 - src/otelnet_version.h: the version as C macros (otelnet.h includes it)
 - library.properties: its version= line (the Arduino library)
+- library.json: its "version" line (the PlatformIO library)
 - python/otelnet/__init__.py: its __version__ line (the Python package; pyproject.toml takes
   its version from there)
 
@@ -28,6 +29,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 VERSION_FILE = os.path.join(ROOT, "version")
 HEADER = os.path.join(ROOT, "src", "otelnet_version.h")
 LIBRARY_PROPERTIES = os.path.join(ROOT, "library.properties")
+LIBRARY_JSON = os.path.join(ROOT, "library.json")
 PYTHON_INIT = os.path.join(ROOT, "python", "otelnet", "__init__.py")
 
 
@@ -100,6 +102,8 @@ def outputs(version):
         (HEADER, header(major, minor, patch)),
         (LIBRARY_PROPERTIES, with_line(read(LIBRARY_PROPERTIES), r"^version=.*$",
                                        "version=" + text, LIBRARY_PROPERTIES)),
+        (LIBRARY_JSON, with_line(read(LIBRARY_JSON), r'^  "version": ".*",$',
+                                 '  "version": "%s",' % text, LIBRARY_JSON)),
         (PYTHON_INIT, with_line(read(PYTHON_INIT), r"^__version__ = .*$",
                                 '__version__ = "%s"' % text, PYTHON_INIT)),
     ]

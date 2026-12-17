@@ -1,6 +1,6 @@
 """
-Repository records that must agree: the version in version, library.properties and
-python/pyproject.toml; CASES.md listing every test case (the vectors, the procedural tests
+Repository records that must agree: the version in version, library.properties, library.json
+and python/pyproject.toml; CASES.md listing every test case (the vectors, the procedural tests
 and the port tests of both languages); cmake/otelnet_sources.cmake listing every C source;
 and no static mutable data in OpenTelnet's C (the library and its ports). CPython only.
 """
@@ -32,8 +32,8 @@ def test_python_package_licence_is_the_repository_one():
 
 def test_versions_agree():
     # The version file is the one place to change it: scripts/gen_version_header.py writes
-    # it into the C header, library.properties and the Python package, and says when one of
-    # them is stale
+    # it into the C header, library.properties, library.json and the Python package, and says
+    # when one of them is stale
     script = os.path.join(ROOT, "scripts", "gen_version_header.py")
     assert subprocess.run([sys.executable, script, "--check"]).returncode == 0
 
