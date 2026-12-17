@@ -7,8 +7,10 @@
  *
  * A setting the UART can't take (1.5 stop bits, mark or space parity, XON/XOFF, hardware flow
  * control and RTS/DTR without their pins, which this example doesn't wire) is answered with
- * the one it keeps; a speed is answered with the one the UART really runs at. The UART is
- * reconfigured only when a value changes. Framing, parity, break and overrun errors are
+ * the one it keeps. A speed is kept and answered as the client gave it, as RFC 2217 clients
+ * (pyserial) expect their value back, while the UART runs at the nearest speed its divisor
+ * makes (115207 for 115200 on the RP2040); one it can't come within 2% of is refused. The
+ * UART is reconfigured only when a value changes. Framing, parity, break and overrun errors are
  * reported to the client (NOTIFY-LINESTATE, as its mask asks). Copy wifi_credentials.example.h
  * to wifi_credentials.h and set your network; then connect to rfc2217://<address>:2217, or
  * with a plain Telnet client (PuTTY: Telnet, port 2217) at the UART's current settings.
@@ -35,6 +37,10 @@
 
 /* The LED: off while joining, on once the bridge listens, off for a moment with traffic. */
 #define LED_BLINK_MS 50U
+
+/* The most a speed the UART makes may differ from the one asked for, in percent (a UART
+ * tolerates about 3% between its two ends). */
+#define BAUD_TOLERANCE_PERCENT 2U
 
 /* The data register's error bits, which come with each character (RP2040 / RP2350 UART). */
 #define UART_DR_FE 0x100U /* framing */
@@ -92,17 +98,24 @@ static bool uart_apply(void *ctx, const example_port_settings_t *want) {
             (want->rts == s_applied.rts);
 
   (void)ctx;
-  if (ok) {
-    example_port_settings_t now = *want;
+  if (ok && want->baud != s_applied.baud) {
+    /* The UART makes the nearest speed its divisor allows; the speed asked for is kept,
+     * unless that one is too far from it (then the old speed comes back). */
+    uint32_t made = uart_set_baudrate(BRIDGE_UART, want->baud);
+    uint32_t off = (made > want->baud) ? (made - want->baud) : (want->baud - made);
 
-    /* The UART's divisor gives the nearest speed it can make: that is the answer. */
-    now.baud = uart_set_baudrate(BRIDGE_UART, want->baud);
+    if ((uint64_t)off * 100U > (uint64_t)want->baud * BAUD_TOLERANCE_PERCENT) {
+      (void)uart_set_baudrate(BRIDGE_UART, s_applied.baud);
+      ok = false;
+    }
+  }
+  if (ok) {
     uart_set_format(BRIDGE_UART, want->datasize, (want->stopsize == OTELNET_CPC_STOPSIZE_2) ? 2U : 1U,
                     (want->parity == OTELNET_CPC_PARITY_ODD)    ? UART_PARITY_ODD
                     : (want->parity == OTELNET_CPC_PARITY_EVEN) ? UART_PARITY_EVEN
                                                                 : UART_PARITY_NONE);
     uart_set_break(BRIDGE_UART, want->brk);
-    s_applied = now;
+    s_applied = *want;
   }
 
   return ok;
@@ -155,7 +168,7 @@ int main(void) {
   int rc = 1; /* main() returns only when the bridge could not start */
 
   s_applied = example_comport_defaults();
-  s_applied.baud = uart_init(BRIDGE_UART, s_applied.baud);
+  (void)uart_init(BRIDGE_UART, s_applied.baud); /* the nearest speed it makes; 115200 is kept */
   gpio_set_function(BRIDGE_TX_PIN, GPIO_FUNC_UART);
   gpio_set_function(BRIDGE_RX_PIN, GPIO_FUNC_UART);
   if (!example_pico_wifi_join()) {
