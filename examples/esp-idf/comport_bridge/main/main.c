@@ -10,7 +10,8 @@
  * is reconfigured only when a value changes. Its framing, parity, break and overrun errors
  * are reported to the client (NOTIFY-LINESTATE, as its mask asks). Copy
  * main/wifi_credentials.example.h to main/wifi_credentials.h and set your network, then:
- * idf.py build flash monitor, and connect to rfc2217://<the board's address>:2217.
+ * idf.py build flash monitor, and connect to rfc2217://<the board's address>:2217, or with a
+ * plain Telnet client (PuTTY: Telnet, port 2217) at the UART's current settings.
  *
  * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
  *
@@ -158,9 +159,8 @@ static void bridge_serve(otelnet_socket_conn_t *listener, otelnet_socket_conn_t 
 
 void app_main(void) {
   otelnet_socket_conn_t listener;
-  /* 9600 8N1, as example_comport_defaults() */
-  const uart_config_t uart = {
-      .baud_rate = 9600,
+  uart_config_t uart = {
+      .baud_rate = 0, /* the defaults' speed, below */
       .data_bits = UART_DATA_8_BITS,
       .parity = UART_PARITY_DISABLE,
       .stop_bits = UART_STOP_BITS_1,
@@ -169,7 +169,9 @@ void app_main(void) {
       .source_clk = UART_SCLK_DEFAULT,
   };
 
+  /* 8N1 at the speed of example_comport_defaults(), which the bridge reports */
   s_applied = example_comport_defaults();
+  uart.baud_rate = (int)s_applied.baud;
   ESP_ERROR_CHECK(uart_driver_install(BRIDGE_UART, UART_BUFFER, UART_BUFFER, UART_EVENTS,
                                       &s_uart_events, 0));
   ESP_ERROR_CHECK(uart_param_config(BRIDGE_UART, &uart));

@@ -9,7 +9,8 @@ Three programs, on every platform OpenTelnet has a port for:
   time in line mode (edited locally). Ctrl-] opens a `telnet>` prompt (`help` lists its
   commands: AYT, IP, BRK, TIMING-MARK, STATUS, the COM-PORT settings, `quit`).
 - **COM-PORT bridge** (boards): an RFC 2217 access server on the board's UART, for
-  pyserial's `rfc2217://` or the example clients with `-c`.
+  pyserial's `rfc2217://` or the example clients with `-c`, and for a plain Telnet client
+  (PuTTY: Telnet, port 2217) at the UART's current settings.
 
 The desktop and CPython servers also come as a **multi-session server**: several clients at
 once in one thread, each with its own connection, memory and handler, in one wait.
@@ -84,7 +85,8 @@ a credential), where `CLIENT_SB_WHILE_ASKED` (MicroPython: `SB_WHILE_ASKED`) is 
   boot).
 
 Then `telnet <address> 2323`, or for a bridge `rfc2217://<address>:2217` (pyserial:
-`serial.serial_for_url("rfc2217://<address>:2217")`).
+`serial.serial_for_url("rfc2217://<address>:2217")`), or `telnet <address> 2217` for the serial
+line at its current settings.
 
 ### In VS Code
 

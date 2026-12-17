@@ -10,9 +10,11 @@
  * serial port takes 5..8 data bits, no, even or odd parity, 1 or 2 stop bits and no flow
  * control; any other setting (mark or space parity, 1.5 stop bits, flow control, break, DTR,
  * RTS) is answered with the one it keeps. Serial1 is restarted only when a value changes.
- * Data passes in each direction once BINARY is on in that direction. Copy
- * wifi_credentials.example.h to wifi_credentials.h, next to this sketch, and set your network;
- * then connect to rfc2217://<the board's address>:2217.
+ * Data passes in each direction once BINARY is on in that direction; the bridge asks for it
+ * both ways as a session starts, so a plain Telnet client (PuTTY: Telnet, port 2217) works
+ * at the serial port's current settings. Copy wifi_credentials.example.h to
+ * wifi_credentials.h, next to this sketch, and set your network; then connect to
+ * rfc2217://<the board's address>:2217, or with Telnet.
  *
  * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
  *
@@ -52,7 +54,7 @@ static bool s_suspended; /* the client asked us to stop sending (FLOWCONTROL-SUS
 static bool s_dropped;   /* data came before the client's BINARY */
 
 /* Serial1's settings now, as RFC 2217 values. */
-static uint32_t s_baud = 9600U;
+static uint32_t s_baud = 115200U;
 static uint8_t s_datasize = 8U;
 static uint8_t s_parity = OTELNET_CPC_PARITY_NONE;
 static uint8_t s_stopsize = OTELNET_CPC_STOPSIZE_1;
@@ -208,8 +210,12 @@ static bool session_start(void) {
   otelnet_set_handler(t, on_event, NULL);
 
   /* WILL ECHO and WILL SGA: a plain Telnet client in character mode, the device echoing.
-   * COM-PORT waits for the client's WILL (RFC 2217). */
-  return ok && (otelnet_server_negotiate(&s_srv) == OTELNET_OK);
+   * BINARY both ways, asked for now: serial data passes only in BINARY, and a plain Telnet
+   * client (PuTTY, telnet) agrees to it but never asks for it. COM-PORT, which asks for it
+   * too, waits for the client's WILL (RFC 2217). */
+  return ok && (otelnet_server_negotiate(&s_srv) == OTELNET_OK) &&
+         (otelnet_request_local(t, OTELNET_OPT_BINARY, true) == OTELNET_OK) &&
+         (otelnet_request_remote(t, OTELNET_OPT_BINARY, true) == OTELNET_OK);
 }
 
 /** Move data both ways, each once BINARY is on in its direction. */

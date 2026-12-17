@@ -4,12 +4,13 @@
  *        passing data between the client and a serial port (the board's UART).
  *
  * The bridge offers WILL ECHO and WILL SGA (the server role), so a plain Telnet client works
- * in character mode without echoing locally, as with ser2net; it accepts COM-PORT and BINARY
- * both ways (COM-PORT asks for BINARY both ways as it turns on). Data passes in each direction
- * only once BINARY is on in that direction, since the NVT rules would otherwise drop NULs and
- * add some: the serial port to the client needs our BINARY (until then the UART's own buffer
- * holds its data), the client to the serial port needs the client's (data that comes before
- * it is dropped, and logged). The client's FLOWCONTROL-SUSPEND stops what goes to it.
+ * in character mode without echoing locally, as with ser2net, and asks for BINARY both ways as
+ * the session starts, so a plain client that agrees to it (PuTTY, telnet) passes data too; it
+ * accepts COM-PORT (which asks for BINARY as well) for an RFC 2217 client. Data passes in each
+ * direction only once BINARY is on in that direction, since the NVT rules would otherwise drop
+ * NULs and add some: the serial port to the client needs our BINARY (until then the UART's
+ * own buffer holds its data), the client to the serial port needs the client's (data that
+ * comes before it, or from a client that refuses it, is dropped, and logged). The client's FLOWCONTROL-SUSPEND stops what goes to it.
  *
  * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
  *

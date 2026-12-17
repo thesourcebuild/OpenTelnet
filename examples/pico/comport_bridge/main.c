@@ -10,7 +10,8 @@
  * the one it keeps; a speed is answered with the one the UART really runs at. The UART is
  * reconfigured only when a value changes. Framing, parity, break and overrun errors are
  * reported to the client (NOTIFY-LINESTATE, as its mask asks). Copy wifi_credentials.example.h
- * to wifi_credentials.h and set your network; then connect to rfc2217://<address>:2217.
+ * to wifi_credentials.h and set your network; then connect to rfc2217://<address>:2217, or
+ * with a plain Telnet client (PuTTY: Telnet, port 2217) at the UART's current settings.
  *
  * @copyright Copyright (c) 2026 thesourcebuild and Muhammad Hassaan Shah
  *

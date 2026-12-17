@@ -44,8 +44,12 @@ int8_t example_bridge_start(example_bridge_t *b, const otelnet_io_t *io,
 
       otelnet_set_handler(t, bridge_on_event, b);
       /* WILL ECHO and WILL SGA: a plain Telnet client in character mode, the device echoing.
-       * COM-PORT waits for the client's WILL (RFC 2217). */
-      ok = ok && (otelnet_server_negotiate(&b->srv) == OTELNET_OK);
+       * BINARY both ways, asked for now: serial data passes only in BINARY, and a plain Telnet
+       * client (PuTTY, telnet) agrees to it but never asks for it. COM-PORT, which asks for
+       * it too, waits for the client's WILL (RFC 2217). */
+      ok = ok && (otelnet_server_negotiate(&b->srv) == OTELNET_OK) &&
+           (otelnet_request_local(t, OTELNET_OPT_BINARY, true) == OTELNET_OK) &&
+           (otelnet_request_remote(t, OTELNET_OPT_BINARY, true) == OTELNET_OK);
       rc = ok ? OTELNET_OK : OTELNET_ERR;
     }
   }
