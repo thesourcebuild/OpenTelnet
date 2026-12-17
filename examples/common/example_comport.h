@@ -65,7 +65,7 @@ void example_comport_event(example_comport_t *cp, otelnet_t *t, const otelnet_ev
 /** @brief A port that takes any setting and only remembers it (the example servers'). */
 example_port_t example_comport_memory(void);
 
-/** @brief 9600 8N1, no flow control, DTR and RTS on. */
+/** @brief 115200 8N1, no flow control, DTR and RTS on. */
 example_port_settings_t example_comport_defaults(void);
 
 #ifdef __cplusplus

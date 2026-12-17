@@ -113,7 +113,7 @@ example_port_t example_comport_memory(void) {
 example_port_settings_t example_comport_defaults(void) {
   example_port_settings_t s;
 
-  s.baud = 9600U;
+  s.baud = 115200U;
   s.datasize = 8U;
   s.parity = OTELNET_CPC_PARITY_NONE;
   s.stopsize = OTELNET_CPC_STOPSIZE_1;

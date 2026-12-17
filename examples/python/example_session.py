@@ -38,7 +38,7 @@ class ComPort:
     only remembers its settings."""
 
     def __init__(self, apply=None, purge=None, signature=b"OpenTelnet example server"):
-        self.now = {"baud": 9600, "datasize": 8, "parity": op.CPC_PARITY_NONE,
+        self.now = {"baud": 115200, "datasize": 8, "parity": op.CPC_PARITY_NONE,
                     "stopsize": op.CPC_STOPSIZE_1, "flow": op.CPC_CONTROL_FLOW_NONE,
                     "dtr": True, "rts": True, "brk": False}
         self._apply = apply
